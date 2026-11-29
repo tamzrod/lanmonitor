@@ -77,6 +77,9 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 	case wmComboRestore:
 		restoreAfterDrop()
 		return 0
+	case wmComboSubmit:
+		submitTypedSubnet()
+		return 0
 	}
 	return call(user32, "DefWindowProcW", hwnd, m, w, l)
 }
@@ -122,6 +125,13 @@ func onCommand(hwnd, w uintptr) {
 				subnet.BeginDrop(controlText(subnetCombo))
 			case cbnSelEndOk:
 				selectedNetwork = selectedNetworkCIDR()
+				if selectedNetwork == "" {
+					// An editable ComboBox reports SELENDOK with no
+					// selection when Enter is pressed on typed text.
+					// Submit that text instead of discarding it.
+					postMessage(hwnd, wmComboSubmit, 0, 0)
+					return
+				}
 				postMessage(hwnd, wmComboCommit, 0, 0)
 			case cbnSelEndCancel:
 				postMessage(hwnd, wmComboRestore, 0, 0)
@@ -384,9 +394,44 @@ func windowDPI(hwnd uintptr) float64 {
 	return systemDPI()
 }
 
+// comboEditOldProc is the ComboBox edit field's original window procedure.
+var comboEditOldProc uintptr
+
+// comboEditProc is the subclass procedure installed on the CIDR edit field.
+// Enter is posted, not handled inline, so the edit control finishes its own key
+// handling first and the commit runs on a clean stack.
+var comboEditProc = syscall.NewCallback(onComboEditKey)
+
+func onComboEditKey(hwnd, m, w, l uintptr) uintptr {
+	if uint32(m) == wmKeyDown && w == vkReturn {
+		if call(user32, "SendMessageW", subnetCombo, uintptr(cbGetDroppedState), 0, 0) == 0 {
+			postMessage(mainWindow, wmComboSubmit, 0, 0)
+			return 0
+		}
+	}
+	return call(user32, "CallWindowProcW", comboEditOldProc, hwnd, m, w, l)
+}
+
+// subclassComboEdit routes Enter from the editable CIDR field to the commit
+// path. The ComboBox passes keys to its child edit control, so the parent window
+// never receives them. With the list open the native handling wins and the
+// normal CBN_SELENDOK commit applies the highlighted entry.
+func subclassComboEdit() {
+	edit := call(user32, "GetWindow", subnetCombo, uintptr(gwChild))
+	if edit == 0 {
+		return
+	}
+	old := call(user32, "SetWindowLongPtrW", edit, uintptr(gwlpWndProc), comboEditProc)
+	if old == 0 {
+		return
+	}
+	comboEditOldProc = old
+}
+
 func createControls() {
 	subnetCombo = createChildControl(mainWindow, "COMBOBOX", "",
 		cbsDropDown|cbsAutoHScroll|wsVScroll|wsTabStop, comboX, uiMargin, comboW, comboH, idSubnet)
+	subclassComboEdit()
 	refreshButton = createChildControl(mainWindow, "BUTTON", "Refresh", 0, refreshX, uiMargin, refreshW, 26, idRefresh)
 	scanButton = createChildControl(mainWindow, "BUTTON", "Scan", 0, scanX, uiMargin, scanW, 26, idScan)
 	stopButton = createChildControl(mainWindow, "BUTTON", "Stop", 0, stopX, uiMargin, stopW, 26, idStop)

@@ -171,6 +171,20 @@ Network selector
   while a manually typed CIDR is preserved.
 - Type the `/24` of an excluded virtual network and scan it: manual entry is an
   explicit override and still works.
+- Type a CIDR in the edit field and press **Enter**: the subnet changes
+  immediately, the grid and address counter update, the old colours clear, and
+  the whole new subnet fits the canvas. Pressing Enter starts no scan and no
+  monitoring. Repeat for every prefix from `/16` to `/24`.
+- Type a host address such as `10.0.7.77/22` and press **Enter**: the field
+  normalises to `10.0.4.0/22`.
+- Type an invalid or unsupported CIDR (`10.0.0.1/15`, `10.0.0.1/25`, `10.0.0/24`)
+  and press **Enter**: the status line reports the error and the previous
+  network, its colours and the camera stay untouched.
+- Press **Enter** twice on the same CIDR: nothing resets, the map keeps its
+  state.
+- Press **Enter** on a valid CIDR while monitoring: the new network is applied
+  and fitted, the map clears, and the periodic sweep picks it up without the
+  Enter key starting anything itself.
 - Select a dropdown entry: the edit field shows that CIDR, not blank and not the
   adapter label. The status line names the same CIDR. While monitoring, the
   selection starts a sweep immediately.
@@ -296,10 +310,10 @@ The v4 candidate was verified with automated checks only, on a Linux build host
 | Formatting | `gofmt -l *.go` | no output |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
-| Host tests | `go test ./...` | pass, 130 tests and subtests, 10.3 s |
+| Host tests | `go test ./...` | pass, 135 tests and subtests, 10.3 s |
 | Race detector | `go test -race ./...` | pass, 13.7 s |
 | Windows test compile | `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` | pass |
-| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,513,408 bytes |
+| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,515,968 bytes |
 | V3 baseline build | same command from `main` at `de488aa` | pass, 2,379,264 bytes |
 | Simulated `/16` benchmark | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` | 54.6 ms, 8.8 MB, 5,226 allocations |
 
@@ -320,6 +334,11 @@ The V4 test additions cover:
 * `canvas_test.go`, `minimap_test.go` — zoom at the pointer, pan, fit, clamps,
   centre preservation, level-of-detail thresholds, visible ranges, minimap
   geometry, aggregation priority and auto-hide.
+* Manual CIDR entry — commit of typed text for every prefix with host bits and
+  padding, normalisation, a fresh map per change, rejection of old-session
+  results, repeat Enter as a no-op, invalid text that cannot destroy the network
+  or its state, the setSpec+fit pipeline and the minimap that follows it, and
+  source-level guards for the Enter subclass wiring.
 * Square layout — the `ceil(sqrt(addresses))` grid table for `/16`..`/24`,
   sequential cell mapping, square cells at every zoom and DPI, a square 1:1 world,
   stable mapping across resize and DPI changes, blank tail slots that reject hit

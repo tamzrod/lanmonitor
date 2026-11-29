@@ -69,6 +69,14 @@ released.
 
 ### Fixed
 
+* **Manual CIDR entry (field-test correction).** Typing a CIDR in the editable
+  ComboBox and pressing Enter did nothing: the ComboBox sends keys to its child
+  edit control, so the window never saw them, and `CBN_SELENDOK` for typed text
+  carries no list selection. The edit field is now subclassed; Enter applies the
+  typed CIDR through the normal commit path (validate, normalise to the network
+  address, rebuild the grid, clear old results, refresh the counter and fit the
+  canvas) without starting a scan or monitoring. Invalid or unsupported text is
+  reported and leaves the committed network untouched.
 * The interlaced scan order is a true permutation for non-square grids, so a
   `/16` (256x256) and a `/23` (32x16) both cover every address exactly once.
 * `RatePerSecond == 0` means unlimited in the engine; the UI clamps typed values

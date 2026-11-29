@@ -28,6 +28,29 @@ report.
 Everything except the Win32 bindings and the real probe is plain Go with no
 build tags, so the interesting logic is unit-tested on Linux and Windows CI.
 
+## Network input
+
+The editable ComboBox is pending input; the committed subnet in `subnetModel` is
+the only source of truth for the scan, the monitor rounds, the hover status and
+the context menu. Two events commit the field:
+
+* Selecting a list entry. `CBN_SELENDOK` captures the entry's CIDR from the list
+  (not from the transient edit text) and the posted `wmComboCommit` applies it.
+* Pressing Enter. A `CBS_DROPDOWN` ComboBox gives the keyboard to its child edit
+  control, so the main window never receives the key. The edit control is
+  subclassed and Enter with the list closed becomes a posted `wmComboSubmit`,
+  which reads and commits the typed text. A `CBN_SELENDOK` without a list
+  selection is treated as the same submit.
+
+`submitTypedSubnet` reuses the normal commit path: resolve the text against the
+detected-network labels, parse and normalise it to the network address, and
+apply the result. A change cancels in-flight rounds, discards the last scan
+summary, allocates a fresh host map, increments the session (so older results
+can never write into the new map), refreshes the counters and fits the canvas.
+Enter never starts a scan or monitoring. Invalid or unsupported text returns the
+parse error to the status line and leaves the committed subnet, its map and the
+camera untouched.
+
 ## Coordinate systems
 
 Three spaces, one mapping:
@@ -128,11 +151,11 @@ of a real network.
 
 | Measurement | Value | How |
 | --- | --- | --- |
-| Portable executable, V4 | 2,513,408 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
+| Portable executable, V4 | 2,515,968 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
 | Portable executable, V3 | 2,379,264 bytes (2.27 MiB) | same flags, `main` at `de488aa` |
-| Executable growth | +134,144 bytes (+5.6 %) | comparison of the two builds |
+| Executable growth | +136,704 bytes (+5.7 %) | comparison of the two builds |
 | V4 SHA256 | see [VERSION-4.md](VERSION-4.md); rebuilds are not bit-identical across toolchains | `sha256sum` |
-| Host test suite | 130 tests and subtests pass in 10.3 s | `go test ./...` |
+| Host test suite | 135 tests and subtests pass in 10.3 s | `go test ./...` |
 | Race detector | pass, 13.7 s | `go test -race ./...` |
 | Simulated `/16` sweep, unlimited rate, 512 workers, 50 ms simulated RTT | 54.6 ms, 8.8 MB allocated, 5,226 allocations | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` |
 | Request-rate limiter | 254 probes at 100 req/s took at least 2.0 s | `TestScanRateIsBounded` |
@@ -202,6 +225,16 @@ Notes collected while building V4, in the order they mattered.
    strip was repainted. A repaint bug can look like "results do not appear" even
    when every result arrives; derive the dirty rectangle from the same
    `worldToDevice` used to draw.
+13. **A ComboBox keeps the keyboard from its parent.** A `CBS_DROPDOWN` ComboBox
+   gives key messages to its child edit control, so dispatching `WM_KEYDOWN` in
+   the main window never sees Enter. Subclassing the edit with
+   `SetWindowLongPtrW(GWLP_WNDPROC)` and forwarding through `CallWindowProcW`
+   is the small, dependency-free fix; the commit itself is posted, so the edit
+   control finishes its own key handling first.
+14. **Enter should apply, not start work.** Applying a typed subnet is a state
+   change, not an action. The handler commits, rebuilds the grid, clears the old
+   results and fits the canvas, then leaves the scan button to the user. That
+   mirrors the rule that the program never scans on startup.
 
 ## Known limitations
 

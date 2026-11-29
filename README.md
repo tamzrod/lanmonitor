@@ -75,9 +75,13 @@ Verify either file against its `SHA256SUMS.txt` before running it. Windows 10 or
    empty with a prompt to type one if there is none. Opening the dropdown lists
    the detected networks.
 2. Choose a detected network, press **Refresh** after connecting a VPN, or type a
-   CIDR manually (`192.168.1.0/24`, `10.0.0.0/24`, `10.0.0.0/16`, ...). Prefix
-   lengths from `/16` to `/24` are accepted. Manual entry can target a network
-   that is excluded from the list.
+   CIDR manually (`192.168.1.0/24`, `10.0.0.0/24`, `10.0.0.0/16`, ...) and press
+   **Enter** to apply it. Prefix lengths from `/16` to `/24` are accepted. Manual
+   entry can target a network that is excluded from the list. Applying a typed
+   CIDR normalises it to its network address, rebuilds the grid, clears the old
+   results and fits the whole subnet, but never starts a scan. Invalid or
+   unsupported text is reported in the status line and the current network is
+   kept.
 3. Press **Scan** for one sweep. A sweep sends one echo request to each usable
    address of the committed subnet and needs no monitoring.
 4. Hover a cell to see the address, its state and the last round-trip time.
@@ -100,8 +104,9 @@ stays editable while monitoring: choosing a different network starts a sweep
 immediately, while a manually typed CIDR takes effect on the next **Scan** or
 the next 15-second sweep.
 
-Selecting a dropdown entry commits that entry's CIDR immediately; the adapter
-label stays in the list. Cancelling the dropdown restores the text that was in
+Selecting a dropdown entry commits that entry's CIDR immediately; pressing
+**Enter** commits the CIDR typed in the field. The adapter label stays in the
+list. Cancelling the dropdown restores the text that was in
 the field before it opened, unless a selection was committed while the list was
 open, in which case the selected CIDR stays. A selection never leaves the edit
 field blank.
@@ -138,9 +143,10 @@ virtual network can still be scanned when that is deliberate.
 
 The committed subnet, not the ComboBox text, is what **Scan**, **Monitor mode**,
 the timers, the hover status and the context menu use. The text is pending
-input: choosing an entry captures its CIDR from the list and commits it, while
-**Scan**, **Monitor mode** and a context-menu action commit the typed text first
-(a selected label maps back to its CIDR). A subnet change cancels rounds in
+input: choosing an entry captures its CIDR from the list and commits it,
+**Enter** commits the CIDR typed in the field, and **Scan**, **Monitor mode** and
+a context-menu action commit the typed text first (a selected label maps back to
+its CIDR). A subnet change cancels rounds in
 flight, invalidates their session, clears the map and rewrites the field with the
 canonical CIDR. The 15-second sweep commits a valid manually typed CIDR; invalid
 or partial text is ignored. Committing the same subnet changes nothing.

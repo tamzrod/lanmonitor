@@ -125,6 +125,29 @@ func syncPendingSubnet() commitResult {
 	return r
 }
 
+// submitTypedSubnet applies the CIDR typed into the editable ComboBox. Enter in
+// the edit field calls it. It reuses the normal commit path: the text is
+// trimmed, validated and normalised to its network address, and a change
+// rebuilds the logical grid, clears the old results and fits the new canvas. It
+// never starts a scan or monitoring. Invalid or unsupported text leaves the
+// committed network, its map and the camera untouched.
+func submitTypedSubnet() {
+	subnet.SetText(resolveSubnetInput(controlText(subnetCombo), networkList))
+	r := subnet.CommitPending()
+	applyCommit(r)
+	if r.Err != nil {
+		setStatus(r.Err.Error())
+		return
+	}
+
+	if r.Changed {
+		// applySubnetChange already reset the camera for the new grid; fitting shows
+		// the whole network and gives the minimap the geometry of the new subnet.
+		fitView()
+	}
+	setStatus("Selected " + r.Canonical + " - press Scan")
+}
+
 // applyCommit makes a successful commit visible and, when the subnet changed,
 // discards the map's rounds. A failed commit leaves the edit text alone so the
 // user can correct it.

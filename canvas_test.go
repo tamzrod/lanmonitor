@@ -425,3 +425,57 @@ func TestCanvasFitPreservesSquareAspect(t *testing.T) {
 		}
 	}
 }
+
+// TestManualEntryFitsAndUpdatesMinimapForEveryPrefix mirrors what the Enter
+// handler does after a successful commit: applySubnetChange rebuilds the view
+// for the new subnet (setSpec) and fitView fits it. Every prefix must end with
+// the whole network visible, and the minimap must appear for the large subnets
+// and disappear for a fitted /24.
+func TestManualEntryFitsAndUpdatesMinimapForEveryPrefix(t *testing.T) {
+	for ones := minPrefix; ones <= maxPrefix; ones++ {
+		cidr := fmt.Sprintf("10.0.0.0/%d", ones)
+		spec := mustSpec(t, cidr)
+		v := newCanvasView(1)
+		v.setArea(clientRect{X: 12, Y: 126, W: 756, H: 466})
+		v.setSpec(spec) // applySubnetChange
+		v.fit()         // submitTypedSubnet / fitView
+		if v.zoom > 1 {
+			t.Fatalf("%s fitted at zoom %v, want no magnification", cidr, v.zoom)
+		}
+
+		c0, r0, c1, r1 := v.visibleCells()
+		if c0 != 0 || r0 != 0 || c1 != spec.cols-1 || r1 != spec.rows-1 {
+			t.Errorf("%s visible cells = %d,%d..%d,%d, want the whole %dx%d map",
+				cidr, c0, r0, c1, r1, spec.cols, spec.rows)
+		}
+		lo, hi, ok := v.visibleIndexRange()
+		if !ok || lo != 1 || hi != spec.usable {
+			t.Errorf("%s visible hosts = %d..%d,%v, want 1..%d", cidr, lo, hi, ok, spec.usable)
+		}
+		x0, y0 := v.worldToDevice(0, 0)
+		worldW, worldH := v.worldSize()
+		x1, y1 := v.worldToDevice(worldW, worldH)
+		if x0 < float64(v.area.X)-1 || y0 < float64(v.area.Y)-1 ||
+			x1 > float64(v.area.X+v.area.W)+1 || y1 > float64(v.area.Y+v.area.H)+1 {
+			t.Errorf("%s map %v,%v..%v,%v is outside the canvas area %+v", cidr, x0, y0, x1, y1, v.area)
+		}
+
+		mm, shown := minimapFor(spec, v, 17)
+		switch {
+		case ones == maxPrefix:
+			if shown {
+				t.Errorf("%s: a fitted /24 is readable and must hide the minimap", cidr)
+			}
+		case spec.cols*spec.cols >= 8192: // /19 and larger
+			if !shown {
+				t.Errorf("%s: minimap missing for a large subnet", cidr)
+			}
+			if mm.W != mm.H || mm.Cols != mm.Rows {
+				t.Errorf("%s: minimap %dx%d grid %dx%d is not square", cidr, mm.W, mm.H, mm.Cols, mm.Rows)
+			}
+			if mm.W > v.area.W/2 || mm.H > v.area.H/2 {
+				t.Errorf("%s: minimap obstructs the canvas", cidr)
+			}
+		}
+	}
+}

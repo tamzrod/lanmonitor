@@ -129,6 +129,7 @@ const (
 	wmUiTick          = 0x8013
 	wmComboCommit     = 0x8014
 	wmComboRestore    = 0x8015
+	wmComboSubmit     = 0x8017
 
 	nmClick  = 0xFFFFFFFE
 	nmReturn = 0xFFFFFFFF
@@ -184,22 +185,23 @@ const (
 	esNumber      = 0x2000
 	esAutoHScroll = 0x0080
 
-	bsAutoCheckBox  = 0x00000003
-	bsDefPushButton = 0x00000001
-	ssCenter        = 0x00000001
-	ssEtchedHorz    = 0x00000010
-	cbsAutoHScroll  = 0x0040
-	cbsDropDown     = 0x0002
-	cbsDropDownList = 0x0003
-	cbAddString     = 0x0143
-	cbGetCurSel     = 0x0147
-	cbResetContent  = 0x014B
-	cbSetCurSel     = 0x014E
-	cbnDropdown     = 7
-	cbnSelEndOk     = 9
-	cbnSelEndCancel = 10
-	emSetLimitText  = 0x00C5
-	enChange        = 0x0300
+	bsAutoCheckBox    = 0x00000003
+	bsDefPushButton   = 0x00000001
+	ssCenter          = 0x00000001
+	ssEtchedHorz      = 0x00000010
+	cbsAutoHScroll    = 0x0040
+	cbsDropDown       = 0x0002
+	cbsDropDownList   = 0x0003
+	cbAddString       = 0x0143
+	cbGetCurSel       = 0x0147
+	cbResetContent    = 0x014B
+	cbSetCurSel       = 0x014E
+	cbGetDroppedState = 0x0157
+	cbnDropdown       = 7
+	cbnSelEndOk       = 9
+	cbnSelEndCancel   = 10
+	emSetLimitText    = 0x00C5
+	enChange          = 0x0300
 
 	mfString    = 0x00000000
 	mfPopup     = 0x00000010
@@ -235,6 +237,8 @@ const (
 	createNewConsole = 0x00000010
 	srcCopy          = 0x00CC0020
 	gwlStyle         = ^uintptr(15)
+	gwlpWndProc      = ^uintptr(3) // GWLP_WNDPROC is -4
+	gwChild          = 5
 
 	logPixelsX       = 88
 	bitsPixel        = 12
@@ -249,9 +253,10 @@ const (
 	sizeMinimized = 1
 	sizeMaximized = 2
 
-	vkF11  = 0x7A
-	vkF1   = 0x70
-	vkHome = 0x24
+	vkF11    = 0x7A
+	vkF1     = 0x70
+	vkHome   = 0x24
+	vkReturn = 0x0D
 
 	dpiAwarenessPerMonitorV2 = ^uintptr(3) // (DPI_AWARENESS_CONTEXT)-4
 	monitorDefaultToNearest  = 2
@@ -702,7 +707,8 @@ const helpText = "LAN Monitor controls\n\n" +
 	"Right-click cell   Open the host client menu\n" +
 	"F11                Toggle full screen\n" +
 	"F1                 Show this help\n" +
-	"Home / Fit button  Fit the whole subnet\n\n" +
+	"Home / Fit button  Fit the whole subnet\n" +
+	"Enter in CIDR box  Apply the typed subnet (no scan)\n\n" +
 	"Scan is a finite sweep of the whole subnet. Monitoring re-probes only the\n" +
 	"devices that answered, at the configured interval."
 

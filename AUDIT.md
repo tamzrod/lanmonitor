@@ -36,7 +36,7 @@ purpose of the pre-release.
 | DLL | Entry points used | Purpose |
 | --- | --- | --- |
 | `kernel32.dll` | `GetModuleHandleW`, `GlobalAlloc`, `GlobalLock`, `GlobalUnlock`, `GlobalFree`, `RtlMoveMemory` | module handle and clipboard memory |
-| `user32.dll` | window, menu, dialog, message, painting, clipboard, timer, `LoadImageW` and `LoadIconW` calls | native GUI and icon loading |
+| `user32.dll` | window, menu, dialog, message, painting, clipboard, timer, `SetWindowLongPtrW`/`CallWindowProcW` subclassing, `LoadImageW` and `LoadIconW` calls | native GUI and icon loading |
 | `gdi32.dll` | `CreateFontW`, `CreateSolidBrush`, `SelectObject`, `SetBkMode`, `SetTextColor`, `CreateDIBSection`, `DeleteObject` | font, GDI painting and QR bitmaps |
 | `iphlpapi.dll` | `IcmpCreateFile`, `IcmpSendEcho`, `IcmpCloseHandle` | ICMP echo |
 | `shell32.dll` | `ShellExecuteW` | open a validated HTTP/HTTPS URL with its registered handler |
@@ -170,6 +170,16 @@ no DLL entry point and no new ABI structure.
   posts `wmComboCommit`. The commit uses that captured CIDR, not `CB_GETCURSEL`
   after native processing and not the edit text, so a control that is still
   rewriting its field cannot change the result.
+* Pressing Enter in the edit field commits the typed CIDR. The ComboBox sends
+  keys to its child edit control, so the edit is subclassed with
+  `SetWindowLongPtrW(GWLP_WNDPROC)` and `CallWindowProcW`. Enter with the list
+  closed posts `wmComboSubmit` and is swallowed; with the list open the native
+  handling commits the highlighted entry. A `CBN_SELENDOK` with no list
+  selection is also routed to `wmComboSubmit`. The submit reads and normalises the
+  typed text, commits it through `subnetModel`, rebuilds the grid, clears the old
+  map and session, refreshes the counters, fits the canvas and updates the
+  minimap. It never starts a scan or monitoring, and invalid text cannot change
+  the committed subnet.
 * `CBN_DROPDOWN` records the pre-drop text and the current session.
   `wmComboRestore` restores the pre-drop text only when no selection was
   committed while the list was open; otherwise it shows the committed CIDR. This
@@ -349,3 +359,16 @@ in [VERSION-4.md](VERSION-4.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
   permutation for `/16`..`/24`. `invalidateRow` now derives its strip from
   `worldToDevice` instead of a raw row offset. No change to parsing, probing,
   scheduling, monitoring or cancellation. Automated checks repeated in full.
+* **Manual CIDR entry after `8b7bc34`.** The Windows field test reported that a
+  CIDR typed into the editable ComboBox did not apply on Enter. A `CBS_DROPDOWN`
+  ComboBox passes keys to its child edit control, so the main window never saw
+  the key, and the `CBN_SELENDOK` that did arrive for typed text carried no list
+  selection, so the old handler restored the previous text. Fix: the edit control
+  is subclassed with `SetWindowLongPtrW(GWLP_WNDPROC)`/`CallWindowProcW`; Enter
+  with the list closed is posted as `wmComboSubmit`, and a `CBN_SELENDOK` without
+  a selection is treated the same way. The submit reuses the existing commit
+  path, so a change rebuilds the grid, discards the old map and session, refreshes
+  the counters, fits the canvas and updates the minimap, and it never starts a
+  scan or monitoring. Invalid or unsupported text keeps the committed network
+  and its state. No change to parsing, probing, discovery order, scheduling,
+  monitoring cadence, promotion/demotion or cancellation.

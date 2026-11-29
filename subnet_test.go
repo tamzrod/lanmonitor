@@ -427,3 +427,140 @@ func TestResolveSubnetInput(t *testing.T) {
 		t.Errorf("label commit = %+v, want %q", r, candidates[0].CIDR)
 	}
 }
+
+// TestManualCIDREntryAppliesEveryPrefix mimics pressing Enter in the editable
+// CIDR field for every supported prefix. Typed text with a host address and
+// surrounding spaces must be normalised to its network address, committed, and
+// given a fresh map; the previous round's results must be rejected.
+func TestManualCIDREntryAppliesEveryPrefix(t *testing.T) {
+	cases := []struct {
+		typed     string
+		canonical string
+		usable    int
+	}{
+		{"10.0.7.77/16", "10.0.0.0/16", 65534},
+		{" 10.0.7.77/17 ", "10.0.0.0/17", 32766},
+		{"10.0.7.77/18", "10.0.0.0/18", 16382},
+		{"10.0.7.77/19", "10.0.0.0/19", 8190},
+		{"10.0.7.77/20", "10.0.0.0/20", 4094},
+		{"10.0.7.77/21", "10.0.0.0/21", 2046},
+		{"10.0.7.77/22", "10.0.4.0/22", 1022},
+		{"10.0.7.77/23", "10.0.6.0/23", 510},
+		{"10.0.7.77/24", "10.0.7.0/24", 254},
+	}
+	if len(cases) != maxPrefix-minPrefix+1 {
+		t.Fatalf("table covers %d prefixes, want %d", len(cases), maxPrefix-minPrefix+1)
+	}
+	for _, tc := range cases {
+		c := newSubnetController()
+		old := c.Select("192.168.1.0/24")
+		if old.Err != nil {
+			t.Fatalf("initial subnet: %v", old.Err)
+		}
+		if !c.Model().Observe(old.Session, 10, true, true, 7) {
+			t.Fatal("initial result rejected")
+		}
+
+		c.SetText(tc.typed)
+		r := c.CommitPending()
+		if r.Err != nil {
+			t.Fatalf("typed %q: %v", tc.typed, r.Err)
+		}
+		if !r.Changed {
+			t.Errorf("typed %q did not change the network", tc.typed)
+		}
+		if r.Canonical != tc.canonical {
+			t.Errorf("typed %q committed as %q, want %q", tc.typed, r.Canonical, tc.canonical)
+		}
+		if c.Text() != tc.canonical {
+			t.Errorf("edit text %q, want the normalised %q", c.Text(), tc.canonical)
+		}
+		spec := c.Model().Spec()
+		if spec.canonical() != tc.canonical {
+			t.Errorf("model subnet %q, want %q", spec.canonical(), tc.canonical)
+		}
+		if spec.usable != tc.usable {
+			t.Errorf("%s usable = %d, want %d", tc.canonical, spec.usable, tc.usable)
+		}
+		if spec.cols != spec.rows || spec.cols*spec.cols < spec.slots {
+			t.Errorf("%s grid %dx%d does not cover %d slots", tc.canonical, spec.cols, spec.rows, spec.slots)
+		}
+
+		// The old map is gone and its round can no longer write to the new one.
+		if got := c.Model().Host(10); got != (hostRecord{}) {
+			t.Errorf("%s kept a host from the previous network: %+v", tc.canonical, got)
+		}
+		if c.Model().Observe(old.Session, 10, true, true, 7) {
+			t.Errorf("%s accepted a result from the previous network", tc.canonical)
+		}
+		if !c.Model().Observe(r.Session, 10, true, true, 9) {
+			t.Errorf("%s rejected its own result", tc.canonical)
+		}
+
+		// Pressing Enter again on the same text is a no-op that keeps the map.
+		c.SetText(tc.canonical)
+		again := c.CommitPending()
+		if again.Err != nil || again.Changed {
+			t.Errorf("repeat Enter on %s = %+v", tc.canonical, again)
+		}
+		if again.Session != r.Session {
+			t.Errorf("repeat Enter changed the session %d -> %d", r.Session, again.Session)
+		}
+		if got := c.Model().Host(10); got.rttMS != 9 {
+			t.Errorf("repeat Enter lost the map state: %+v", got)
+		}
+	}
+}
+
+// TestManualCIDREntryRejectsWithoutLosingNetwork checks that invalid or
+// unsupported typed text never destroys the committed network or its results,
+// for every supported prefix.
+func TestManualCIDREntryRejectsWithoutLosingNetwork(t *testing.T) {
+	invalid := []string{
+		"",
+		"   ",
+		"10.0.0.1/15",
+		"10.0.0.1/8",
+		"10.0.0.1/25",
+		"10.0.0.1/30",
+		"10.0.0/24",
+		"999.0.0.1/24",
+		"10.0.0.1/24 extra",
+		"not a subnet",
+	}
+	for ones := minPrefix; ones <= maxPrefix; ones++ {
+		want := fmt.Sprintf("10.0.0.0/%d", ones)
+		c := newSubnetController()
+		committed := c.Select(want)
+		if committed.Err != nil {
+			t.Fatalf("%s: %v", want, committed.Err)
+		}
+		if !c.Model().Observe(committed.Session, 5, true, true, 4) {
+			t.Fatalf("%s: result rejected", want)
+		}
+		before := c.Model().Host(5)
+
+		for _, text := range invalid {
+			c.SetText(text)
+			r := c.CommitPending()
+			if r.Err == nil {
+				t.Fatalf("%s: typed %q was accepted", want, text)
+			}
+			if r.Changed {
+				t.Errorf("%s: rejected %q reported a change", want, text)
+			}
+			if r.Canonical != want {
+				t.Errorf("%s: rejected %q reported %q", want, text, r.Canonical)
+			}
+			if got := c.Model().CanonicalText(); got != want {
+				t.Errorf("%s: rejected %q replaced the network with %q", want, text, got)
+			}
+			if got := c.Model().Session(); got != committed.Session {
+				t.Errorf("%s: rejected %q changed the session to %d", want, text, got)
+			}
+			if got := c.Model().Host(5); got != before {
+				t.Errorf("%s: rejected %q destroyed the map state", want, text)
+			}
+		}
+	}
+}

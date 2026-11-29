@@ -37,7 +37,7 @@ Stages were implemented and verified in the requested order.
 | Separate scan and monitoring behaviour | Independent scan and monitor lines, terminal-result counters, cancellation that keeps results |
 | Integration, regression, performance testing | see sections 3 and 4 |
 | Documentation and learning notebook | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `ADAPTIVE.md`, `BUILD.md`, this report |
-| V4 candidate build | `lanmonitor-v4.exe`, 2,513,408 bytes |
+| V4 candidate build | `lanmonitor-v4.exe`, 2,515,968 bytes |
 
 ## 3. Automated tests and checks
 
@@ -45,7 +45,7 @@ Run on the development host (Linux, Go 1.24). Commands are exactly as run.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Host tests | `go test ./...` | pass, 130 tests and subtests, 10.3 s |
+| Host tests | `go test ./...` | pass, 135 tests and subtests, 10.3 s |
 | Race detector | `go test -race ./...` | pass, 13.7 s |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
@@ -80,9 +80,9 @@ this environment.
 
 | Measurement | V3 | V4 |
 | --- | --- | --- |
-| Portable executable | 2,379,264 bytes | 2,513,408 bytes (+5.6 %) |
+| Portable executable | 2,379,264 bytes | 2,515,968 bytes (+5.7 %) |
 | Build flags | `-trimpath -ldflags="-s -w -H windowsgui"` | same |
-| SHA256 | `2524a2cb…46271b` | `1c700a47…97b041e` (rebuilds are not bit-identical across toolchains) |
+| SHA256 | `2524a2cb…46271b` | `23808715…0ca63d` (rebuilds are not bit-identical across toolchains) |
 | Simulated `/16` sweep | not supported | 54.6 ms, 8.8 MB allocated, 5,226 allocations, 512 workers, unlimited rate |
 | Rate limiter | n/a | 254 probes at 100 req/s took ≥ 2.0 s |
 | `/16` at default 250 req/s | n/a | ≈ 262 s (arithmetic, dispatch-bound) |
@@ -166,8 +166,8 @@ buffer from a memory DC), and an ABI size check for the new `BITMAP` struct.
 The scanning engine, discovery order, monitoring and subnet code were not
 modified.
 
-Candidate after the correction: `lanmonitor-v4.exe`, 2,513,408 bytes, SHA256
-`1c700a47…97b041e`. Automated checks: `gofmt`, host and Windows `go vet`, 130 host
+Candidate after the correction: `lanmonitor-v4.exe`, 2,515,968 bytes, SHA256
+`23808715…0ca63d`. Automated checks: `gofmt`, host and Windows `go vet`, 135 host
 tests, race detector, Windows test compile, cross-build and PE verification all
 pass. A second Windows field test is still required to confirm the visual result;
 this environment has no Windows runtime or Wine.
@@ -225,15 +225,68 @@ unchanged and still pass.
 Nothing in the ping engine, scheduling, monitoring cadence, promotion/demotion
 or cancellation was modified.
 
-Candidate after this correction: `lanmonitor-v4.exe`, 2,513,408 bytes, SHA256
-`1c700a47…97b041e`, 130 host tests. Windows runtime acceptance is still
+Candidate after this correction: `lanmonitor-v4.exe`, 2,515,968 bytes, SHA256
+`23808715…0ca63d`, 135 host tests. Windows runtime acceptance is still
 outstanding.
 
-## 9. Status
+## 9. Manual CIDR entry from the edit field (after `8b7bc34`)
+
+The third Windows field test passed for rendering and for the /24 scan
+(254/254, 7 responding, 247 no response, 1 s). It found one input defect:
+typing a CIDR in the editable ComboBox and pressing Enter did nothing.
+
+**Cause.** A `CBS_DROPDOWN` ComboBox gives the keyboard to its child edit
+control, so the main window never sees the Enter key. The only Enter-driven
+notification that reaches the parent is `CBN_SELENDOK`, and for typed text that
+notification carries no list selection, so the old handler had nothing to commit
+and restored the previous text.
+
+**Correction.** The edit field's window procedure is subclassed with
+`SetWindowLongPtrW(GWLP_WNDPROC)` and `CallWindowProcW`. Enter with the list
+closed is posted as `wmComboSubmit` and the key is swallowed; Enter with the list
+open keeps the native handling so the highlighted entry still commits through
+`CBN_SELENDOK`. A `CBN_SELENDOK` with no list selection now posts
+`wmComboSubmit` instead of restoring the old text, which covers the same case on
+any Windows version that reports it that way.
+
+`submitTypedSubnet` reuses the existing commit path: the edit text is resolved
+against the detected-network labels, validated by `parseSpec`, normalised to its
+network address and committed. A change rebuilds the logical grid through
+`applySubnetChange`, which cancels the running scan and monitor round, drops the
+last-scan summary, allocates a fresh host map for the new subnet and increments
+the session, so results from the previous network are rejected. The address
+counter is refreshed by `updateMetrics`. The new canvas is then fitted with
+`fitView`, which also refreshes the minimap geometry and visibility.
+
+Rejected text returns the parse error in the status line and leaves the
+committed network, its map, the camera and the minimap untouched. Enter never
+starts a scan or monitoring; the status line reads `Selected <cidr> - press
+Scan`.
+
+**Tests added:** `TestManualCIDREntryAppliesEveryPrefix` (typed /16 to /24 with
+host bits and padding, normalisation, grid, fresh map, old-session rejection,
+repeat Enter is a no-op), `TestManualCIDREntryRejectsWithoutLosingNetwork`
+(invalid and unsupported text cannot destroy the network, session or map for any
+prefix), `TestManualEntryFitsAndUpdatesMinimapForEveryPrefix` (the setSpec+fit
+pipeline leaves the whole network visible and the minimap correct),
+`TestComboEditRoutesEnterToTypedCommit` and
+`TestManualSubmitDoesNotStartWork` (source-level guards for the subclass wiring
+and for "Enter applies only"). Existing subnet, scan-order, engine, monitoring,
+rendering and canvas tests are unchanged and still pass.
+
+Nothing in the ping engine, discovery order, scheduling, monitoring cadence,
+promotion/demotion or cancellation was modified.
+
+Candidate after this correction: `lanmonitor-v4.exe`, 2,515,968 bytes, SHA256
+`23808715…0ca63d`, 135 host tests. `gofmt`, host and Windows `go vet`, the race
+detector, the Windows test compile, the cross-build and PE verification pass. A
+Windows field test of Enter on every prefix is still required.
+
+## 10. Status
 
 **AWAITING_HUMAN_APPROVAL**
 
-* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,513,408 bytes.
+* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,515,968 bytes.
 * Not merged into `main`, no tag, no GitHub release, no `SHA256SUMS.txt`
   publication, no self-approval.
 * Version 3 remains the published release and is unchanged.
