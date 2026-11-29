@@ -16,7 +16,9 @@ Typical uses include checking office and home LAN devices, industrial Ethernet a
 Version 4 keeps the Version 3 About dialog, right-click client menu and network
 selector, and makes the map scale: the window is resizable, remembers where you
 were, and renders a `/16` to `/24` subnet on a zoomable, pannable virtual canvas
-with a game-style minimap. Discovery runs over the whole subnet in an interlaced,
+with a game-style minimap. Every subnet is laid out on a square logical canvas
+of solid square cells: `ceil(sqrt(address count))` cells per side, filled left to
+right and top to bottom. Discovery runs over the whole subnet in an interlaced,
 viewport-first order with bounded concurrency and a request-rate limit.
 Version 2's adaptive monitoring is unchanged in behaviour: a full sweep every 15
 seconds finds the hosts, and only the hosts that answered are probed every
@@ -27,13 +29,16 @@ second, so a live network is not flooded with probes.
   F11 full screen and a minimum usable size. Resizing never interrupts a scan or
   a monitoring round.
 * Virtual canvas with stable logical coordinates per address, mouse-wheel zoom
-  around the pointer, click-and-drag panning and fit-to-window. Only visible
-  cells are painted, and no native control exists per address.
+  around the pointer, click-and-drag panning and fit-to-window. The canvas is
+  square with solid square cells on a fixed grid, so resizing, zooming and DPI
+  changes never move an address. Only visible cells are painted, and no native
+  control exists per address.
 * Adaptive level of detail: full address, abbreviated address, colour only,
   heat and aggregated blocks as cells get smaller, so no unreadable text is
   drawn.
-* Minimap of the whole subnet that shows real device states and the viewport
-  rectangle, is draggable, and hides itself when the whole map is readable.
+* Square minimap of the whole subnet that shows real device states and the
+  viewport rectangle, is draggable, and hides itself when the whole map is
+  readable.
 * IPv4 subnets from `/24` (254 addresses, still the default) up to `/16`
   (65,534 addresses), with only the true network and broadcast addresses
   excluded.
@@ -77,8 +82,9 @@ Verify either file against its `SHA256SUMS.txt` before running it. Windows 10 or
    address of the committed subnet and needs no monitoring.
 4. Hover a cell to see the address, its state and the last round-trip time.
 5. Zoom with the mouse wheel (around the pointer), pan by dragging, and press
-   **Fit** (or double-click, or Home) to show the whole subnet. Above `/24` a
-   minimap appears in the corner; drag inside it to jump.
+   **Fit** (or double-click, or Home) to show the whole subnet. The map keeps its
+   square shape and is centred in the window. Once it no longer fits clearly, a
+   square minimap appears in the bottom-right corner; drag inside it to jump.
 6. Tick **Monitor mode** to start adaptive monitoring. The first sweep starts
    immediately, then every 15 seconds; hosts that answered are probed every
    second.

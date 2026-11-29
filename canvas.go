@@ -5,13 +5,14 @@ import (
 	"strconv"
 )
 
-// Canvas layout in 96-DPI logical units. The cell geometry is the one Version 3
-// used, so a /24 keeps exactly the same compact 16x16 grid.
+// Canvas layout in 96-DPI logical units. The canvas is square and so is the
+// cell: Version 4 draws a classic defragmenter grid of solid square cells with
+// an even gap on both axes. A /24 is 16x16 cells of 28x28 logical units.
 const (
-	cellW     = 43.0
+	cellW     = 28.0
 	cellH     = 28.0
-	cellFillW = 40.0
-	cellFillH = 25.0
+	cellFillW = 26.0
+	cellFillH = 26.0
 
 	// canvasLeft/canvasTop/canvasBottom keep the Version 3 header and status
 	// rows where they were.
@@ -62,11 +63,11 @@ func (d detailLevel) String() string {
 // requested when the cell really has room for it.
 func detailLevelFor(w, h float64, fontPx int) detailLevel {
 	switch {
-	case w >= 30 && h >= float64(fontPx)+4:
+	case w >= 24 && h >= float64(fontPx)+3:
 		return detailFull
-	case w >= 18 && h >= 9:
+	case w >= 16 && h >= 9:
 		return detailAbbrev
-	case w >= 3 && h >= 2:
+	case w >= 3 && h >= 3:
 		return detailColor
 	case w >= 1 && h >= 1:
 		return detailHeat

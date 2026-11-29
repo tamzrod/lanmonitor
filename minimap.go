@@ -2,10 +2,13 @@ package main
 
 // Minimap geometry and aggregation. All arithmetic is in device pixels and is
 // independent of GDI so it can be tested on any platform.
+//
+// The logical canvas is square, so the minimap is square too: it is an exact
+// scaled copy of the map and is never stretched on one axis.
 const (
-	minimapMargin = 10
-	minimapMaxW   = 190
-	minimapMaxH   = 140
+	minimapMargin  = 10
+	minimapMaxSide = 168
+	minimapMinSide = 48
 )
 
 // minimap is the on-screen overview of the whole subnet. cols and rows are the
@@ -103,7 +106,8 @@ func (m minimap) worldAt(spec netSpec, x, y int) (float64, float64, bool) {
 
 // minimapFor returns the minimap placement and whether it should be shown. It
 // is hidden once the entire subnet is visible with clearly readable cells, so
-// it never obstructs a small or a fully zoomed-in map.
+// it never obstructs a small or a fully zoomed-in map. The minimap is square and
+// scales with the available client area; it is never stretched on one axis.
 func minimapFor(spec netSpec, v *canvasView, fontPx int) (minimap, bool) {
 	area := v.area
 	if spec.cols == 0 || area.W < 160 || area.H < 120 {
@@ -116,45 +120,27 @@ func minimapFor(spec netSpec, v *canvasView, fontPx int) (minimap, bool) {
 		return minimap{}, false
 	}
 
-	worldW := float64(spec.cols)
-	worldH := float64(spec.rows)
-	maxW := minimapMaxW
-	maxH := minimapMaxH
-	if area.W < 2*maxW+3*minimapMargin {
-		maxW = (area.W - 3*minimapMargin) / 2
+	side := minimapMaxSide
+	// Never take more than half of either dimension, so the canvas behind the
+	// minimap stays usable.
+	if maxW := (area.W - 3*minimapMargin) / 2; maxW < side {
+		side = maxW
 	}
-	if area.H < 2*maxH+3*minimapMargin {
-		maxH = (area.H - 3*minimapMargin) / 2
+	if maxH := (area.H - 3*minimapMargin) / 2; maxH < side {
+		side = maxH
 	}
-	if maxW < 40 || maxH < 40 {
+	if side < minimapMinSide {
 		return minimap{}, false
 	}
 
-	w := maxW
-	h := int(float64(w) * worldH / worldW)
-	if h > maxH {
-		h = maxH
-		w = int(float64(h) * worldW / worldH)
-	}
-	if w < 20 || h < 20 {
-		return minimap{}, false
-	}
-
-	m := minimap{
-		X:    area.X + area.W - w - minimapMargin,
-		Y:    area.Y + area.H - h - minimapMargin,
-		W:    w,
-		H:    h,
-		Cols: w,
-		Rows: h,
-	}
-	if m.Cols > spec.cols {
-		m.Cols = spec.cols
-	}
-	if m.Rows > spec.rows {
-		m.Rows = spec.rows
-	}
-	return m, true
+	return minimap{
+		X:    area.X + area.W - side - minimapMargin,
+		Y:    area.Y + area.H - side - minimapMargin,
+		W:    side,
+		H:    side,
+		Cols: side,
+		Rows: side,
+	}, true
 }
 
 // aggregateState reduces the states of one minimap block to a single state.

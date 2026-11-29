@@ -35,12 +35,16 @@ Three spaces, one mapping:
 1. **Host index** `1..usable`. Index `i` is the `i`-th address after the
    network address. Only the network and broadcast addresses of the committed
    subnet are excluded, so `10.0.1.0` is a normal host inside `10.0.0.0/16`.
-2. **Canvas slot.** Slot `i-1`, laid out row-major on a grid derived from the
-   prefix: 16x16 for `/24`, 256x256 for `/16`, always square so `cols == rows`.
-   Row-major order is what makes a rectangular viewport map to one contiguous
-   index range and lets the model copy it under a single lock.
-3. **World units.** 96-DPI logical units, 43x28 per cell. Version 3 used the same
-   cell size, so a `/24` still opens at exactly the Version 3 appearance.
+2. **Canvas slot.** Slot `i-1`, laid out row-major on a fixed square grid of
+   `ceil(sqrt(address count))` cells per side: 16x16 for `/24`, 23x23 for `/23`,
+   32x32 for `/22`, 46x46 for `/21`, 64x64 for `/20`, 91x91 for `/19`, 128x128
+   for `/18`, 182x182 for `/17` and 256x256 for `/16`. Cells past the last
+   usable address are blank and reject hit tests. Row-major order is what makes
+   a rectangular viewport map to one contiguous index range and lets the model
+   copy it under a single lock.
+3. **World units.** 96-DPI logical units, 28x28 per cell with a 26x26 fill, so
+   the defragmenter grid keeps a square cell and an even gap on both axes. The
+   grid is fixed: window size, DPI, zoom and pan only move the camera.
 
 The camera holds `zoom`, `dpi`, `originX/Y` and the client `area`. Device pixels
 are `(world - origin) * zoom * dpi + area.X`. `setArea` keeps the world point at
@@ -49,9 +53,15 @@ map that fits and edge-locks a map that does not, which is what makes fit and
 zoom-at-cursor stable.
 
 Level of detail is chosen from the cell size in device pixels
-(`detailLevelFor`): full label at 30x(font+4), abbreviated at 18x9, colour at
-3x2, heat at 1x1, and aggregated blocks below that. Text is only requested when
+(`detailLevelFor`): full label at 24x(font+3), abbreviated at 16x9, colour at
+3x3, heat at 1x1, and aggregated blocks below that. Text is only requested when
 the cell is large enough for it, so no unreadable or clipped label is drawn.
+
+`fit` takes the smaller of the horizontal and vertical scales and centres the
+map, so a square map is never stretched inside a rectangular viewport. The
+minimap is square too: it is the same logical grid scaled to `min(client side,
+168 px)` with one square pixel per minimap cell, so it can only be a scaled copy
+of the canvas, never an independently arranged grid.
 
 ## Painting
 
@@ -73,11 +83,13 @@ the cell is large enough for it, so no unreadable or clipped label is drawn.
 
 ## Discovery
 
-Order: slots are visited in bit-reversed order over the *square* grid, mapped
-back to host indexes through a Morton de-interleave. Consecutive probes therefore
-land in distant corners of the subnet and the map fills in like an interlaced
-image. The permutation is deterministic and complete; tests check that every
-usable address appears exactly once for `/16`, `/20`, `/22`, `/23` and `/24`.
+Order: slots are visited in bit-reversed Morton order over the square grid, then
+mapped back to host indexes. Consecutive probes therefore land in distant corners
+of the subnet and the map fills in like an interlaced image. Only /16, /18, /20,
+/22 and /24 have a power-of-two side, so Morton codes that fall outside the grid
+are skipped; the filtered sequence is still a bijection over the real cells,
+which keeps the scan order deterministic, complete and duplicate-free for every
+supported prefix (tests check `/16`..`/24`).
 
 Scheduling: `discoveryQueue` holds the interlaced order plus a small viewport
 queue. `Hint` adds visible addresses that are neither claimed nor already
@@ -116,11 +128,11 @@ of a real network.
 
 | Measurement | Value | How |
 | --- | --- | --- |
-| Portable executable, V4 | 2,513,920 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
+| Portable executable, V4 | 2,513,408 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
 | Portable executable, V3 | 2,379,264 bytes (2.27 MiB) | same flags, `main` at `de488aa` |
-| Executable growth | +134,656 bytes (+5.7 %) | comparison of the two builds |
+| Executable growth | +134,144 bytes (+5.6 %) | comparison of the two builds |
 | V4 SHA256 | see [VERSION-4.md](VERSION-4.md); rebuilds are not bit-identical across toolchains | `sha256sum` |
-| Host test suite | 121 tests and subtests pass in 10.3 s | `go test ./...` |
+| Host test suite | 130 tests and subtests pass in 10.3 s | `go test ./...` |
 | Race detector | pass, 13.7 s | `go test -race ./...` |
 | Simulated `/16` sweep, unlimited rate, 512 workers, 50 ms simulated RTT | 54.6 ms, 8.8 MB allocated, 5,226 allocations | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` |
 | Request-rate limiter | 254 probes at 100 req/s took at least 2.0 s | `TestScanRateIsBounded` |
@@ -177,6 +189,19 @@ Notes collected while building V4, in the order they mattered.
 10. **Test with the race detector early.** The viewport hint arrives on the UI
    thread while the engine dispatches from its own goroutine; the queue needed a
    mutex, and the tests found it before a user could.
+11. **"Square-ish" is not square.** Deriving the grid from the prefix with
+   `rows = 1 << (hostBits/2)` produced 32x16 for `/23` and 64x32 for `/21`; cells
+   were not square, and the minimap had to be stretched to fit. `ceil(sqrt(slots))`
+   was the simple fix, but it costs two things: unused slots in the last row, and
+   a Morton order that no longer covers a power-of-two square. The first is
+   handled by rejecting hit tests on blank slots; the second by filtering codes
+   that land outside the grid, which keeps the order a bijection.
+12. **Verify the invalidation transform, not just the paint transform.** The
+   row-dirty logic used `row * cellHeight` and assumed the map started at the
+   canvas origin. Once the map is centred the origin is negative, and the wrong
+   strip was repainted. A repaint bug can look like "results do not appear" even
+   when every result arrives; derive the dirty rectangle from the same
+   `worldToDevice` used to draw.
 
 ## Known limitations
 

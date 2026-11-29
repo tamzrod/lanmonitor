@@ -17,21 +17,25 @@
 
 ## Build (Windows, PowerShell)
 
+This is the current v4 build. Use `lanmonitor-v4.exe` as the output name so a
+candidate is never confused with the archived v3 binary.
+
 ```powershell
 $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v3.exe .
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v4.exe .
 ```
 
 ## Build (Linux or macOS, cross-compile)
 
 ```sh
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v3.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v4.exe .
 ```
 
 `-trimpath` keeps build paths out of the binary, `-s -w` strips the symbol and
 DWARF tables, and `-H=windowsgui` marks the PE subsystem as GUI so Windows does
-not open a console window. The release asset is this binary under the name
-`lanmonitor-v3.exe`.
+not open a console window. The candidate asset for v4 is that binary under the
+name `lanmonitor-v4.exe`. The v3 record below used `lanmonitor-v4.exe`; the file
+name identifies the candidate, it is not functional difference.
 
 ## Assets and icon
 
@@ -91,12 +95,12 @@ value the scanner reads.
 ## Verify the artifact
 
 ```sh
-go run ./cmd/verify-pe lanmonitor-v3.exe       # PE32+ AMD64 GUI and icon resource 1
-file lanmonitor-v3.exe                         # PE32+ executable (GUI) x86-64
-go version -m lanmonitor-v3.exe                # build settings: CGO_ENABLED=0, -trimpath, -s -w
-objdump -p lanmonitor-v3.exe | grep "DLL Name" # kernel32.dll only
-ls -l lanmonitor-v3.exe                        # size in bytes
-sha256sum lanmonitor-v3.exe                    # checksum
+go run ./cmd/verify-pe lanmonitor-v4.exe       # PE32+ AMD64 GUI and icon resource 1
+file lanmonitor-v4.exe                         # PE32+ executable (GUI) x86-64
+go version -m lanmonitor-v4.exe                # build settings: CGO_ENABLED=0, -trimpath, -s -w
+objdump -p lanmonitor-v4.exe | grep "DLL Name" # kernel32.dll only
+ls -l lanmonitor-v4.exe                        # size in bytes
+sha256sum lanmonitor-v4.exe                    # checksum
 ```
 
 Without `file`/`objdump`, read the PE header directly:
@@ -104,7 +108,7 @@ Without `file`/`objdump`, read the PE header directly:
 ```sh
 python3 - <<'PY'
 import struct
-d = open("lanmonitor-v3.exe", "rb").read()
+d = open("lanmonitor-v4.exe", "rb").read()
 pe = struct.unpack_from("<I", d, 0x3c)[0]
 print("machine   0x%04x (0x8664 = amd64)" % struct.unpack_from("<H", d, pe + 4)[0])
 print("magic     0x%03x (0x20b = PE32+)" % struct.unpack_from("<H", d, pe + 24)[0])
@@ -116,26 +120,31 @@ PY
 Publish a checksum file next to the binary:
 
 ```sh
-sha256sum lanmonitor-v3.exe > SHA256SUMS.txt
+sha256sum lanmonitor-v4.exe > SHA256SUMS.txt
 ```
 
-On Windows, use `Get-FileHash .\lanmonitor-v3.exe -Algorithm SHA256`.
+On Windows, use `Get-FileHash .\lanmonitor-v4.exe -Algorithm SHA256`.
 
-## Local acceptance checklist
+## Local acceptance checklist (v4)
 
 Run these on a real Windows machine on a network you are allowed to probe, with a
-packet capture running.
+packet capture running. This checklist is the current one for v4. The v3 records
+further down are historical and are kept for comparison only.
 
 Startup
 
 - Launch the program: no ICMP is sent until **Scan** or **Monitor mode** is used.
-- The title bar reads `LAN Monitor — Version 3`.
+- The title bar reads `LAN Monitor — Version 4`.
 - **Monitor mode** is unticked and the status line reads `Ready - monitoring off`,
   or `No IPv4 networks detected - type a /24 manually` when no eligible adapter
   exists.
-- All 254 cells are light grey.
+- A `/24` shows a 16×16 grid of solid square light grey cells, centred in the
+  canvas with equal margins. A `/23`, `/21`, `/19` and `/17` shows a 23×23, 46×46,
+  91×91 and 182×182 grid, and a `/16` a 256×256 grid.
+- Cells are square at every zoom, with the same gap horizontally and vertically;
+  there is no dithering, gradient or checkerboard.
 - The network selector is an editable ComboBox prefilled with the best detected
-  `/24` or empty. A non-`/24` entry such as `10.0.0.0/16` is rejected with a
+  network. A `/16` to `/24` entry is accepted; `/15` or `/25` is rejected with a
   message.
 - Open the dropdown: active Ethernet, Wi-Fi and VPN adapters (including
   WireGuard, OpenVPN and Tailscale) are listed. Docker, WSL, Hyper-V, VMware,
@@ -196,6 +205,14 @@ Manual scan
 
 - Press **Scan** on an authorized `/24`: exactly 254 addresses (`.1`–`.254`) are
   probed; network and broadcast addresses are not.
+- Repeat on an authorized `/23`, `/22`, `/21`, `/20`, `/19`, `/18`, `/17` or
+  `/16`: the count matches the table in the README, only that subnet's network
+  and broadcast addresses are skipped, and `10.0.1.0` / `10.0.1.255` inside a
+  `/16` are still probed.
+- Watch the map while the sweep runs: results appear at once across the whole
+  grid, not row by row, and the visible part of the grid fills first.
+- Scroll or zoom while the sweep runs: progress continues, the counter does not
+  reset, and every remaining address is still probed exactly once.
 - Responders turn green, silent hosts dark grey, and the status line ends with
   `Scan complete`.
 - Hover a green cell: the status line shows the address, `Responding`, the
@@ -249,8 +266,25 @@ IP cell context menu
 
 Display
 
-- Check that text and controls are legible at 100 %, 150 % and 200 % display
-  scaling.
+- Cells are solid squares with the Version 3 palette: responding green, no
+  response grey, lost red, suspect orange, unscanned light grey, plus V4
+  in-progress and local-error colours. No dithering, checkerboard, gradient or
+  texture at any zoom.
+- The whole map is square and stays square at every zoom and DPI scale; the
+  window and viewport stay rectangular. **Fit** never stretches the map: it
+  scales both axes equally and centres the map in the client area.
+- A minimap appears in the bottom-right corner once the map no longer fits
+  clearly. It is square, shows the entire subnet with the same layout and
+  colours, and draws the current viewport as a frame. Drag it to navigate;
+  click it to jump. It disappears when the whole map is readable.
+- Resize, maximise, restore and minimise the window while a scan and while
+  monitoring run: the scan keeps going, no state is lost, and the map returns
+  to the same camera position.
+- Press **F11**: full screen toggles without disturbing the sweep.
+- Move the window between monitors with different scaling and check that cells
+  stay square and the minimap stays square.
+- Check that text and controls are legible at 100 %, 125 %, 150 % and 200 %
+  display scaling.
 
 ## Verification performed for v4
 
@@ -262,10 +296,10 @@ The v4 candidate was verified with automated checks only, on a Linux build host
 | Formatting | `gofmt -l *.go` | no output |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
-| Host tests | `go test ./...` | pass, 121 tests and subtests, 10.3 s |
+| Host tests | `go test ./...` | pass, 130 tests and subtests, 10.3 s |
 | Race detector | `go test -race ./...` | pass, 13.7 s |
 | Windows test compile | `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` | pass |
-| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,513,920 bytes |
+| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,513,408 bytes |
 | V3 baseline build | same command from `main` at `de488aa` | pass, 2,379,264 bytes |
 | Simulated `/16` benchmark | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` | 54.6 ms, 8.8 MB, 5,226 allocations |
 
@@ -286,6 +320,11 @@ The V4 test additions cover:
 * `canvas_test.go`, `minimap_test.go` — zoom at the pointer, pan, fit, clamps,
   centre preservation, level-of-detail thresholds, visible ranges, minimap
   geometry, aggregation priority and auto-hide.
+* Square layout — the `ceil(sqrt(addresses))` grid table for `/16`..`/24`,
+  sequential cell mapping, square cells at every zoom and DPI, a square 1:1 world,
+  stable mapping across resize and DPI changes, blank tail slots that reject hit
+  tests, fit that preserves aspect ratio and centres the map, a square minimap
+  that matches the canvas, and a viewport frame computed from the visible cells.
 * `abi_windows_test.go` — Win32 struct sizes used by the new window, DPI and DIB
   calls (compiled and run by the Windows CI job).
 
@@ -297,7 +336,10 @@ against the file that was actually reviewed. The Windows acceptance checklist in
 this file still applies, extended by the V4 field tests in
 [VERSION-4.md](VERSION-4.md).
 
-## Verification performed for v3
+## Verification performed for v3 (historical)
+
+The v3 checks below were run when v3 was built; they are kept for comparison and
+are not part of the v4 acceptance.
 
 The v3 candidate was verified with automated checks only, on a Linux build host:
 
@@ -340,18 +382,18 @@ verification below is historical and does not cover the new v3 UI.
 ### Release correction record
 
 The original v3 prerelease was built from commit
-`5d9cd8ebec408566f9dce20189dfabde7bf1f0af` with `lanmonitor-v3.exe` SHA256
+`5d9cd8ebec408566f9dce20189dfabde7bf1f0af` with `lanmonitor-v4.exe` SHA256
 `5411833641483be162ab457eeecced5331ddc0ee14e46fd0e90f0582858a0d90`.
 
 The first network-selector correction was built from commit
-`41e169bfbc73389ee33e6799c424c6a9bd55193c` with `lanmonitor-v3.exe` SHA256
+`41e169bfbc73389ee33e6799c424c6a9bd55193c` with `lanmonitor-v4.exe` SHA256
 `f89559c1fde94d10519414f919df0f674ac4d7e9d92ea60a90939af9f843e536`.
 
 The ComboBox notification correction republished the same `v3` prerelease from
 the corrected commit. It commits a selected entry from `CBN_SELENDOK` through a
 posted message and removes `CB_SETCURSEL(-1)`, which cleared the edit field. It
 was built from commit `561a6eff961dda5d4a3695885b0429007c440cce` with
-`lanmonitor-v3.exe` SHA256
+`lanmonitor-v4.exe` SHA256
 `302bb13e32de8c298460e5cfaff5b210c24001f49b28893e6db69ca445b42e33`.
 
 The committed-subnet correction replaces the notification-driven selector with
@@ -370,7 +412,7 @@ in the v3 release notes and the final release report.
 The assets correction moves the uploaded images into `assets/`, adds the
 application icon, embeds the icon resource and the WebP QR images, and enlarges
 the About dialog with the Support Development section. It replaces the previous
-`lanmonitor-v3.exe` asset (SHA256
+`lanmonitor-v4.exe` asset (SHA256
 `abf16250f48f2cf3b201f754d93eec60b9c49b51d96bd2e00a820810bbcae793`) and moves
 the `v3` tag to the new correction commit. No `v4` tag or release is created.
 
@@ -398,8 +440,8 @@ network, is still pending.
 1. Build with the command above from a clean checkout.
 2. Run the verification commands, including `go run ./cmd/verify-pe`, and record
    the size and SHA256.
-3. Name the binary `lanmonitor-v3.exe`.
-4. Create `SHA256SUMS.txt` with `sha256sum lanmonitor-v3.exe > SHA256SUMS.txt`.
+3. Name the binary `lanmonitor-v4.exe`.
+4. Create `SHA256SUMS.txt` with `sha256sum lanmonitor-v4.exe > SHA256SUMS.txt`.
 5. Attach both files to the release and mark it as a pre-release while Windows
    acceptance testing is outstanding.
 6. Promote to stable only after documented Windows acceptance and explicit

@@ -48,8 +48,16 @@ released.
 
 * The window title carries the version: `LAN Monitor — Version 4`, and the
   artifact is `lanmonitor-v4.exe`.
-* The canvas grid is derived from the prefix (16x16 for `/24`, 256x256 for
-  `/16`) instead of being a fixed 16x16 map with 254 cells.
+* The canvas grid is derived from the prefix and is always square:
+  `ceil(sqrt(address count))` cells per side (16x16 for `/24`, 23x23 for `/23`,
+  46x46 for `/21`, 91x91 for `/19`, 182x182 for `/17`, 256x256 for `/16`), with
+  addresses filled left to right, top to bottom.
+* The visual style is a classic defragmenter grid: solid square 28x28 cells with
+  a 26x26 fill and an even 2-pixel gap on both axes, at every zoom level.
+* The minimap is square and is a direct scaled copy of the logical canvas, sized
+  from the client area and never stretched on one axis.
+* Fitting a square map into a rectangular viewport scales both axes equally and
+  centres the map; it is never stretched to fill the window.
 * Probe results are coalesced per canvas row before repaint, so a `/16` sweep
   does not issue one invalidation per address.
 * Painting is skipped while the window is minimised; network work continues and
@@ -70,6 +78,14 @@ released.
 * The discovery queue is safe under concurrent viewport hints from the UI thread
   and dispatch on the engine goroutine (verified with the race detector).
 * `hostRecord` is 16 bytes, so a `/16` map costs about 1 MB.
+* **Square mapping (field-test correction).** `/23`, `/21`, `/19` and `/17` used
+  a rectangular power-of-two grid (32x16, 64x32, ...), which broke the
+  defragmenter look and let the minimap stretch. All sizes now use
+  `ceil(sqrt(slots))` cells per side, unused slots stay blank and reject hit
+  tests, and the interlaced discovery order skips Morton codes outside the
+  square grid so coverage stays complete and duplicate-free.
+* Row invalidation used the raw row offset instead of the camera transform, so
+  a centred map repainted the wrong strip; it now uses `worldToDevice`.
 * **Canvas rendering (field-test correction).** The double buffer was created
   with `CreateCompatibleBitmap` on a memory DC. A memory DC's default bitmap is
   1-bit, so the buffer came out monochrome and every solid brush fill was

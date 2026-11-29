@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"testing"
 )
@@ -23,7 +24,7 @@ func testView(t *testing.T, cidr string, w, h int) *canvasView {
 }
 
 // TestCanvasNatural24Layout pins the Version 3 compact appearance: the same
-// 43x28 cell pitch at zoom 1 and the whole map inside the minimum window.
+// 28x28 square cell pitch at zoom 1 and the whole map inside the minimum window.
 func TestCanvasNatural24Layout(t *testing.T) {
 	v := testView(t, "192.168.1.0/24", 696, 448)
 	if v.zoom != 1 {
@@ -276,5 +277,151 @@ func TestMinimizeKeepsCamera(t *testing.T) {
 	}
 	if v.zoom != zoom {
 		t.Errorf("restore changed zoom from %v to %v", zoom, v.zoom)
+	}
+}
+
+// TestCanvasCellsAreSquare keeps the defragmenter look: one logical pitch, one
+// fill size, and 1:1 cells at every zoom and DPI scale.
+func TestCanvasCellsAreSquare(t *testing.T) {
+	if cellW != cellH || cellFillW != cellFillH {
+		t.Fatalf("cell pitch %vx%v fill %vx%v is not square", cellW, cellH, cellFillW, cellFillH)
+	}
+	if !(cellFillW < cellW) {
+		t.Fatalf("fill %v does not leave a gap inside pitch %v", cellFillW, cellW)
+	}
+	if cellW-cellFillW != cellH-cellFillH {
+		t.Errorf("horizontal gap %v and vertical gap %v differ", cellW-cellFillW, cellH-cellFillH)
+	}
+	cidrs := []string{"192.168.1.0/24", "192.168.2.0/23", "10.0.0.0/21", "10.0.0.0/19", "10.0.0.0/16"}
+	for _, dpi := range []float64{1, 1.25, 1.5, 2} {
+		for _, cidr := range cidrs {
+			for _, zoom := range []float64{0.02, 0.1, 0.5, 1, 3} {
+				v := newCanvasView(dpi)
+				v.setArea(clientRect{X: 12, Y: 126, W: 900, H: 500})
+				v.setSpec(mustSpec(t, cidr))
+				v.zoom = zoom
+				v.clamp()
+				w, h := v.cellSize()
+				if math.Abs(w-h) > 1e-9 {
+					t.Fatalf("%s dpi %v zoom %v: cell size %vx%v", cidr, dpi, zoom, w, h)
+				}
+				_, _, fw, fh := v.cellDeviceRect(1)
+				if math.Abs(fw-fh) > 1e-9 {
+					t.Fatalf("%s dpi %v zoom %v: fill size %vx%v", cidr, dpi, zoom, fw, fh)
+				}
+			}
+		}
+	}
+}
+
+// TestCanvasWorldIsSquare checks the logical canvas, not the window: every
+// supported subnet has a square map even though the viewport is rectangular.
+func TestCanvasWorldIsSquare(t *testing.T) {
+	for ones := minPrefix; ones <= maxPrefix; ones++ {
+		spec := mustSpec(t, fmt.Sprintf("10.0.0.0/%d", ones))
+		v := newCanvasView(1)
+		v.setArea(clientRect{X: 0, Y: 0, W: 800, H: 400})
+		v.setSpec(spec)
+		w, h := v.worldSize()
+		if math.Abs(w-h) > 1e-9 {
+			t.Errorf("/%d world size = %vx%v, want square", ones, w, h)
+		}
+		if w != float64(spec.cols)*cellW {
+			t.Errorf("/%d world width = %v, want %v", ones, w, float64(spec.cols)*cellW)
+		}
+	}
+}
+
+// TestCanvasMappingStableAcrossResizeAndDPI checks that zooming, resizing and
+// DPI changes only move the camera: the logical cell of a host is fixed, and a
+// click at the centre of its cell still hits it.
+func TestCanvasMappingStableAcrossResizeAndDPI(t *testing.T) {
+	spec := mustSpec(t, "10.0.0.0/20")
+	const host = 1234
+	col, row := spec.slotXY(spec.slotOf(host))
+	for _, area := range []clientRect{
+		{X: 12, Y: 126, W: 900, H: 500},
+		{X: 12, Y: 126, W: 560, H: 360},
+		{X: 12, Y: 126, W: 1600, H: 900},
+		{X: 12, Y: 126, W: 320, H: 240},
+	} {
+		for _, dpi := range []float64{1, 1.25, 1.5, 2, 3} {
+			v := newCanvasView(dpi)
+			v.setArea(area)
+			v.setSpec(spec)
+			v.fit()
+			if c, r := spec.slotXY(spec.slotOf(host)); c != col || r != row {
+				t.Fatalf("area %+v dpi %v: host %d moved to %d,%d", area, dpi, host, c, r)
+			}
+			x, y, w, h := v.cellDeviceRect(host)
+			got, ok := v.cellAt(int(x+w/2), int(y+h/2))
+			if !ok || got != host {
+				t.Fatalf("area %+v dpi %v: click on host %d hit %d,%v", area, dpi, host, got, ok)
+			}
+			// A resize keeps the same logical mapping.
+			v.setArea(clientRect{X: area.X, Y: area.Y, W: area.W / 2, H: area.H / 2})
+			if c, r := spec.slotXY(spec.slotOf(host)); c != col || r != row {
+				t.Fatalf("after resize host %d moved to %d,%d", host, c, r)
+			}
+		}
+	}
+}
+
+// TestCanvasUnusedSlotsAreNotInteractive checks the blank tail of the last row
+// of a non-power-of-two square grid, for example /23, /21, /19 and /17.
+func TestCanvasUnusedSlotsAreNotInteractive(t *testing.T) {
+	for _, cidr := range []string{"192.168.2.0/23", "10.0.0.0/21", "10.0.0.0/19", "10.0.0.0/17"} {
+		spec := mustSpec(t, cidr)
+		v := newCanvasView(1)
+		v.setArea(clientRect{X: 0, Y: 0, W: 1000, H: 1000})
+		v.setSpec(spec)
+		v.fit()
+		blank := 0
+		for slot := spec.usable; slot < spec.cols*spec.rows; slot++ {
+			c, r := spec.slotXY(slot)
+			x, y := v.worldToDevice(float64(c)*cellW+cellW/2, float64(r)*cellH+cellH/2)
+			if i, ok := v.cellAt(int(x), int(y)); ok {
+				t.Fatalf("%s blank slot %d at %d,%d hit host %d", cidr, slot, c, r, i)
+			}
+			blank++
+		}
+		if blank == 0 {
+			t.Fatalf("%s has no blank slots to test", cidr)
+		}
+	}
+}
+
+// TestCanvasFitPreservesSquareAspect checks that fitting a square map into a
+// rectangular viewport keeps the aspect ratio and centres the map.
+func TestCanvasFitPreservesSquareAspect(t *testing.T) {
+	for _, cidr := range []string{"10.0.0.0/16", "10.0.0.0/19", "10.0.0.0/24"} {
+		for _, area := range []clientRect{
+			{X: 12, Y: 126, W: 900, H: 460},
+			{X: 12, Y: 126, W: 460, H: 700},
+		} {
+			v := newCanvasView(1)
+			v.setArea(area)
+			v.setSpec(mustSpec(t, cidr))
+			v.fit()
+			w, h := v.cellSize()
+			if math.Abs(w-h) > 1e-9 {
+				t.Fatalf("%s area %+v: cell %vx%v stretched", cidr, area, w, h)
+			}
+			worldW, worldH := v.worldSize()
+			x0, y0 := v.worldToDevice(0, 0)
+			x1, y1 := v.worldToDevice(worldW, worldH)
+			if math.Abs((x1-x0)-(y1-y0)) > 1e-6 {
+				t.Fatalf("%s area %+v: map %vx%v stretched", cidr, area, x1-x0, y1-y0)
+			}
+			if x1-x0 > float64(area.W)+1 || y1-y0 > float64(area.H)+1 {
+				t.Fatalf("%s area %+v: map %vx%v does not fit", cidr, area, x1-x0, y1-y0)
+			}
+			left, right := x0-float64(area.X), float64(area.X+area.W)-x1
+			top, bottom := y0-float64(area.Y), float64(area.Y+area.H)-y1
+			if math.Abs(left-right) > 1 || math.Abs(top-bottom) > 1 {
+				t.Fatalf("%s area %+v: map is not centred (margins %v/%v, %v/%v)",
+					cidr, area, left, right, top, bottom)
+			}
+		}
 	}
 }

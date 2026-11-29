@@ -341,3 +341,11 @@ in [VERSION-4.md](VERSION-4.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
   depth and fill read-back test, a minimap DIB test, and a source-level guard
   against recreating the buffer from a memory DC. The scanning engine was not
   touched.
+* **Square mapping after `0a20353`.** `/23`, `/21`, `/19` and `/17` used a
+  rectangular power-of-two grid, so cells were not square and the minimap was
+  stretched. Every size now uses `ceil(sqrt(slots))` cells per side, with the
+  tail slots blank and non-interactive. The interlaced order filters Morton codes
+  outside the square, so the order remains a complete, duplicate-free
+  permutation for `/16`..`/24`. `invalidateRow` now derives its strip from
+  `worldToDevice` instead of a raw row offset. No change to parsing, probing,
+  scheduling, monitoring or cancellation. Automated checks repeated in full.

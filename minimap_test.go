@@ -177,3 +177,125 @@ func TestMinimapPixelRectIsContiguous(t *testing.T) {
 		t.Errorf("first pixel rect = %d,%d %dx%d", x, y, w, h)
 	}
 }
+
+// TestMinimapIsSquare checks that the overview is never stretched: it is square
+// like the logical canvas, its pixels are square, and it is anchored to the
+// bottom-right corner of the client area.
+func TestMinimapIsSquare(t *testing.T) {
+	for _, cidr := range []string{"10.0.0.0/16", "10.0.0.0/19", "10.0.0.0/21", "10.0.0.0/24"} {
+		for _, area := range []clientRect{
+			{X: 12, Y: 126, W: 900, H: 460},
+			{X: 12, Y: 126, W: 1600, H: 900},
+			{X: 12, Y: 126, W: 780, H: 466},
+		} {
+			v := newCanvasView(1)
+			v.setArea(area)
+			v.setSpec(mustSpec(t, cidr))
+			v.fit()
+			v.zoom *= 8
+			v.clamp()
+			mm, ok := minimapFor(v.spec, v, 17)
+			if !ok {
+				t.Fatalf("%s area %+v: minimap should be shown", cidr, area)
+			}
+			if mm.W != mm.H {
+				t.Errorf("%s area %+v: minimap %dx%d is not square", cidr, area, mm.W, mm.H)
+			}
+			if mm.Cols != mm.Rows {
+				t.Errorf("%s area %+v: minimap grid %dx%d is not square", cidr, area, mm.Cols, mm.Rows)
+			}
+			if mm.Cols != mm.W || mm.Rows != mm.H {
+				t.Errorf("%s area %+v: minimap pixels are not square (%dx%d grid in %dx%d px)",
+					cidr, area, mm.Cols, mm.Rows, mm.W, mm.H)
+			}
+			if mm.X+mm.W+minimapMargin != area.X+area.W || mm.Y+mm.H+minimapMargin != area.Y+area.H {
+				t.Errorf("%s area %+v: minimap is not anchored bottom-right: %+v", cidr, area, mm)
+			}
+			if mm.W > area.W/2 || mm.H > area.H/2 {
+				t.Errorf("%s area %+v: minimap %dx%d obstructs the viewport", cidr, area, mm.W, mm.H)
+			}
+		}
+	}
+}
+
+// TestMinimapMatchesCanvasCells checks that the minimap is a scaled copy of the
+// logical canvas: canvas cell (c,r) falls inside the minimap block that covers
+// it, which is the mapping a click uses in reverse.
+func TestMinimapMatchesCanvasCells(t *testing.T) {
+	for _, cidr := range []string{"10.0.0.0/16", "10.0.0.0/19", "10.0.0.0/21"} {
+		spec := mustSpec(t, cidr)
+		v := newCanvasView(1)
+		v.setArea(clientRect{X: 12, Y: 126, W: 900, H: 460})
+		v.setSpec(spec)
+		v.fit()
+		v.zoom *= 8
+		v.clamp()
+		mm, ok := minimapFor(spec, v, 17)
+		if !ok {
+			t.Fatalf("%s: minimap should be shown", cidr)
+		}
+		cells := [][2]int{
+			{0, 0},
+			{spec.cols - 1, 0},
+			{0, spec.rows - 1},
+			{spec.cols - 1, spec.rows - 1},
+			{spec.cols / 2, spec.rows / 2},
+		}
+		for _, c := range cells {
+			mx := mm.X + (2*c[0]+1)*mm.W/(2*spec.cols)
+			my := mm.Y + (2*c[1]+1)*mm.H/(2*spec.rows)
+			mc, mr, ok := mm.pixelAt(mx, my)
+			if !ok {
+				t.Fatalf("%s cell %v is outside the minimap", cidr, c)
+			}
+			c0, r0, c1, r1 := mm.block(spec, mc, mr)
+			if c[0] < c0 || c[0] > c1 || c[1] < r0 || c[1] > r1 {
+				t.Errorf("%s cell %v is not inside minimap block %d,%d..%d,%d",
+					cidr, c, c0, r0, c1, r1)
+			}
+		}
+	}
+}
+
+// TestMinimapViewportMatchesVisibleCells checks that the viewport frame on the
+// minimap is the scaled visible cell range, not an independently computed box.
+func TestMinimapViewportMatchesVisibleCells(t *testing.T) {
+	for _, cidr := range []string{"10.0.0.0/16", "10.0.0.0/19"} {
+		spec := mustSpec(t, cidr)
+		for _, dpi := range []float64{1, 1.5, 2} {
+			v := newCanvasView(dpi)
+			v.setArea(clientRect{X: 12, Y: 126, W: 900, H: 460})
+			v.setSpec(spec)
+			v.fit()
+			v.zoom *= 8
+			v.centreOn(2000, 3000)
+			mm, ok := minimapFor(spec, v, 17)
+			if !ok {
+				t.Fatalf("%s dpi %v: minimap should be shown", cidr, dpi)
+			}
+			c0, r0, c1, r1 := v.visibleCells()
+			x, y, w, h := mm.viewportRect(spec, v)
+			wantX := mm.X + c0*mm.W/spec.cols
+			wantY := mm.Y + r0*mm.H/spec.rows
+			wantW := (c1 - c0 + 1) * mm.W / spec.cols
+			wantH := (r1 - r0 + 1) * mm.H / spec.rows
+			if absInt(x-wantX) > 1 || absInt(y-wantY) > 1 {
+				t.Errorf("%s dpi %v: viewport origin %d,%d, want %d,%d", cidr, dpi, x, y, wantX, wantY)
+			}
+			if absInt(w-wantW) > 1 || absInt(h-wantH) > 1 {
+				t.Errorf("%s dpi %v: viewport size %dx%d, want %dx%d", cidr, dpi, w, h, wantW, wantH)
+			}
+			// The frame follows the rectangular viewport, so it need not be square.
+			if w <= 0 || h <= 0 {
+				t.Errorf("%s dpi %v: empty viewport frame", cidr, dpi)
+			}
+		}
+	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}

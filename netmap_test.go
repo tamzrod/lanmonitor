@@ -6,23 +6,24 @@ import (
 	"unsafe"
 )
 
-// TestSpecUsableCounts pins the usable address count of every supported CIDR.
+// TestSpecUsableCounts pins the usable address count and the square grid of
+// every supported CIDR: side = ceil(sqrt(total addresses)).
 func TestSpecUsableCounts(t *testing.T) {
 	cases := []struct {
 		cidr   string
 		usable int
-		cols   int
-		rows   int
+		slots  int
+		side   int
 	}{
-		{"192.168.1.0/24", 254, 16, 16},
-		{"192.168.2.0/23", 510, 32, 16},
-		{"192.168.0.0/22", 1022, 32, 32},
-		{"10.0.0.0/21", 2046, 64, 32},
-		{"10.0.0.0/20", 4094, 64, 64},
-		{"10.0.0.0/19", 8190, 128, 64},
-		{"10.0.0.0/18", 16382, 128, 128},
-		{"10.0.0.0/17", 32766, 256, 128},
-		{"10.0.0.0/16", 65534, 256, 256},
+		{"192.168.1.0/24", 254, 256, 16},
+		{"192.168.2.0/23", 510, 512, 23},
+		{"192.168.0.0/22", 1022, 1024, 32},
+		{"10.0.0.0/21", 2046, 2048, 46},
+		{"10.0.0.0/20", 4094, 4096, 64},
+		{"10.0.0.0/19", 8190, 8192, 91},
+		{"10.0.0.0/18", 16382, 16384, 128},
+		{"10.0.0.0/17", 32766, 32768, 182},
+		{"10.0.0.0/16", 65534, 65536, 256},
 	}
 	for _, tc := range cases {
 		spec, err := parseSpec(tc.cidr)
@@ -32,11 +33,52 @@ func TestSpecUsableCounts(t *testing.T) {
 		if spec.usable != tc.usable {
 			t.Errorf("%s usable = %d, want %d", tc.cidr, spec.usable, tc.usable)
 		}
-		if spec.cols != tc.cols || spec.rows != tc.rows {
-			t.Errorf("%s grid = %dx%d, want %dx%d", tc.cidr, spec.cols, spec.rows, tc.cols, tc.rows)
+		if spec.slots != tc.slots {
+			t.Errorf("%s slots = %d, want %d", tc.cidr, spec.slots, tc.slots)
+		}
+		if spec.cols != tc.side || spec.rows != tc.side {
+			t.Errorf("%s grid = %dx%d, want %dx%d", tc.cidr, spec.cols, spec.rows, tc.side, tc.side)
+		}
+		if spec.cols != spec.rows {
+			t.Errorf("%s grid is not square", tc.cidr)
+		}
+		if spec.cols*spec.cols < spec.slots || (spec.cols-1)*(spec.cols-1) >= spec.slots {
+			t.Errorf("%s side %d is not ceil(sqrt(%d))", tc.cidr, spec.cols, spec.slots)
 		}
 		if spec.canonical() != tc.cidr {
 			t.Errorf("canonical = %q, want %q", spec.canonical(), tc.cidr)
+		}
+	}
+}
+
+// TestSpecSequentialCellMapping checks the left-to-right, top-to-bottom layout:
+// cell n holds host n+1 and the last usable host sits before the unused tail of
+// the last row.
+func TestSpecSequentialCellMapping(t *testing.T) {
+	for ones := minPrefix; ones <= maxPrefix; ones++ {
+		spec, err := parseSpec(fmt.Sprintf("10.0.0.0/%d", ones))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i <= spec.usable; i++ {
+			col, row := spec.slotXY(spec.slotOf(i))
+			got, ok := spec.cell(col, row)
+			if !ok || got != i {
+				t.Fatalf("/%d host %d is drawn in cell (%d,%d) as %d,%v", ones, i, col, row, got, ok)
+			}
+			if want := (i - 1) / spec.cols; row != want {
+				t.Fatalf("/%d host %d row = %d, want %d", ones, i, row, want)
+			}
+			if want := (i - 1) % spec.cols; col != want {
+				t.Fatalf("/%d host %d column = %d, want %d", ones, i, col, want)
+			}
+		}
+		// Everything after the last usable host is blank.
+		for slot := spec.usable; slot < spec.cols*spec.rows; slot++ {
+			col, row := spec.slotXY(slot)
+			if i, ok := spec.cell(col, row); ok {
+				t.Fatalf("/%d unused slot %d maps to host %d", ones, slot, i)
+			}
 		}
 	}
 }

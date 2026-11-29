@@ -31,13 +31,13 @@ Stages were implemented and verified in the requested order.
 | DPI-aware responsive rendering | Per-monitor v2 awareness, `WM_DPICHANGED` handling, layout in 96-DPI units, canvas camera in world units |
 | Virtual canvas, zoom and pan | `canvas.go`: stable world coordinates, wheel zoom at the pointer, drag panning, fit, centre/zoom preserved across resize |
 | Adaptive LOD and minimap | Five detail levels from the device cell size; minimap with viewport frame, drag navigation and auto-hide |
-| Variable CIDR | `/16` to `/24`, exact network/broadcast exclusion, square grid derived from the prefix, `/24` unchanged |
+| Variable CIDR | `/16` to `/24`, exact network/broadcast exclusion, fixed square grid of `ceil(sqrt(addresses))` cells per side, `/24` unchanged |
 | Scalable ping engine | Bounded worker pool, shared ICMP handles, rate limiter, cancellation, no per-address processes |
 | Progressive viewport-first discovery | Bit-reversed interlaced order plus weighted viewport bursts (8 visible : 1 background) |
 | Separate scan and monitoring behaviour | Independent scan and monitor lines, terminal-result counters, cancellation that keeps results |
 | Integration, regression, performance testing | see sections 3 and 4 |
 | Documentation and learning notebook | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `ADAPTIVE.md`, `BUILD.md`, this report |
-| V4 candidate build | `lanmonitor-v4.exe`, 2,513,920 bytes |
+| V4 candidate build | `lanmonitor-v4.exe`, 2,513,408 bytes |
 
 ## 3. Automated tests and checks
 
@@ -45,7 +45,7 @@ Run on the development host (Linux, Go 1.24). Commands are exactly as run.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Host tests | `go test ./...` | pass, 121 tests and subtests, 10.3 s |
+| Host tests | `go test ./...` | pass, 130 tests and subtests, 10.3 s |
 | Race detector | `go test -race ./...` | pass, 13.7 s |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
@@ -80,9 +80,9 @@ this environment.
 
 | Measurement | V3 | V4 |
 | --- | --- | --- |
-| Portable executable | 2,379,264 bytes | 2,513,920 bytes (+5.7 %) |
+| Portable executable | 2,379,264 bytes | 2,513,408 bytes (+5.6 %) |
 | Build flags | `-trimpath -ldflags="-s -w -H windowsgui"` | same |
-| SHA256 | `2524a2cb…46271b` | `f4c9053f…064794` (rebuilds are not bit-identical across toolchains) |
+| SHA256 | `2524a2cb…46271b` | `1c700a47…97b041e` (rebuilds are not bit-identical across toolchains) |
 | Simulated `/16` sweep | not supported | 54.6 ms, 8.8 MB allocated, 5,226 allocations, 512 workers, unlimited rate |
 | Rate limiter | n/a | 254 probes at 100 req/s took ≥ 2.0 s |
 | `/16` at default 250 req/s | n/a | ≈ 262 s (arithmetic, dispatch-bound) |
@@ -166,17 +166,74 @@ buffer from a memory DC), and an ABI size check for the new `BITMAP` struct.
 The scanning engine, discovery order, monitoring and subnet code were not
 modified.
 
-Candidate after the correction: `lanmonitor-v4.exe`, 2,513,920 bytes, SHA256
-`f4c9053f…064794`. Automated checks: `gofmt`, host and Windows `go vet`, 121 host
+Candidate after the correction: `lanmonitor-v4.exe`, 2,513,408 bytes, SHA256
+`1c700a47…97b041e`. Automated checks: `gofmt`, host and Windows `go vet`, 130 host
 tests, race detector, Windows test compile, cross-build and PE verification all
 pass. A second Windows field test is still required to confirm the visual result;
 this environment has no Windows runtime or Wine.
 
-## 8. Status
+## 8. Square mapping and defragmenter style (after `0a20353`)
+
+A second correction aligned the visual layout with the specification. The
+rendering fix from `0a20353` is untouched.
+
+**Square logical canvas.** `/23`, `/21`, `/19` and `/17` previously used the
+nearest power-of-two rectangle (32x16, 64x32, 64x128, 128x256). Every supported
+size now uses `gridSide = ceil(sqrt(totalAddressCount))`:
+
+| CIDR | Slots | Grid | CIDR | Slots | Grid |
+| --- | ---: | --- | --- | ---: | --- |
+| /24 | 256 | 16x16 | /20 | 4,096 | 64x64 |
+| /23 | 512 | 23x23 | /19 | 8,192 | 91x91 |
+| /22 | 1,024 | 32x32 | /18 | 16,384 | 128x128 |
+| /21 | 2,048 | 46x46 | /17 | 32,768 | 182x182 |
+|  |  |  | /16 | 65,536 | 256x256 |
+
+Hosts stay sequential: usable host `i` is slot `i-1`, filled left to right and
+top to bottom, and only the configured subnet's network and broadcast addresses
+are excluded. Slots past the last usable host are blank and reject hit tests, so
+they cannot open the context menu.
+
+**Defragmenter style.** The cell pitch is a square 28x28 logical units with a
+26x26 fill, giving an even 2-unit gap on both axes at every zoom and DPI scale.
+The Version 3 palette is unchanged; the V4 in-progress and local-error colours
+remain. Labels appear only when the cell can hold them (24 px wide and the font
+height plus 3 px tall).
+
+**Square minimap.** The minimap is now square and is a direct scaled copy of the
+canvas: `min(client side / 2, 168 px)` on each side, one square minimap pixel per
+block, anchored bottom-right. It uses the same cell order and colours, and its
+viewport frame is computed from the visible cell range. It hides when the whole
+map is readable and never stretches.
+
+**Fit and resize.** `fit` takes the smaller horizontal/vertical scale and centres
+the map, so a square map inside a rectangular window is never stretched. Zoom,
+pan, resize and DPI changes only move the camera.
+
+**Incidental fix.** Row invalidation in `main_windows.go` used the raw row offset
+rather than the camera transform, so a centred map repainted the wrong strip
+during a sweep. It now uses `worldToDevice`.
+
+**Tests added:** `TestSpecUsableCounts` (grid table), `TestSpecSequentialCellMapping`,
+`TestCanvasCellsAreSquare`, `TestCanvasWorldIsSquare`,
+`TestCanvasMappingStableAcrossResizeAndDPI`, `TestCanvasUnusedSlotsAreNotInteractive`,
+`TestCanvasFitPreservesSquareAspect`, `TestMinimapIsSquare`,
+`TestMinimapMatchesCanvasCells`, `TestMinimapViewportMatchesVisibleCells`. The
+GDI colour-buffer, palette, scan-order, engine and monitoring tests are
+unchanged and still pass.
+
+Nothing in the ping engine, scheduling, monitoring cadence, promotion/demotion
+or cancellation was modified.
+
+Candidate after this correction: `lanmonitor-v4.exe`, 2,513,408 bytes, SHA256
+`1c700a47…97b041e`, 130 host tests. Windows runtime acceptance is still
+outstanding.
+
+## 9. Status
 
 **AWAITING_HUMAN_APPROVAL**
 
-* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,513,920 bytes.
+* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,513,408 bytes.
 * Not merged into `main`, no tag, no GitHub release, no `SHA256SUMS.txt`
   publication, no self-approval.
 * Version 3 remains the published release and is unchanged.

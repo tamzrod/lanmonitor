@@ -7,7 +7,7 @@ import (
 
 // Progressive discovery order.
 //
-// Slots are visited in bit-reversed order. Consecutive probes therefore land in
+// Slots are visited in bit-reversed Morton order. Consecutive probes therefore land in
 // distant parts of the subnet, so the map fills in like an interlaced image
 // instead of sweeping from the first address to the last. The permutation is
 // deterministic: the same subnet always produces the same order, which makes
@@ -24,7 +24,10 @@ func reverseBits(v uint32, bits uint) uint32 {
 // interlacedSlots returns the canvas slots in a deterministic order that
 // reveals the whole map early: the slot number is a Morton code and probes walk
 // Morton codes in bit-reversed order, so consecutive probes jump across both
-// axes instead of sweeping rows.
+// axes instead of sweeping rows. The canvas is square but its side is only a
+// power of two for /16, /18, /20, /22 and /24, so codes that land outside the
+// grid are skipped. The mapping stays a bijection: every cell inside the grid
+// is produced exactly once and no slot is repeated.
 func interlacedSlots(cols, rows int) []int32 {
 	colBits := bitsFor(cols)
 	rowBits := bitsFor(rows)
@@ -36,6 +39,9 @@ func interlacedSlots(cols, rows int) []int32 {
 	for k := 0; k < 1<<uint(total); k++ {
 		m := reverseBits(uint32(k), uint(total))
 		col, row := deinterleaveMorton(m, colBits, rowBits)
+		if int(col) >= cols || int(row) >= rows {
+			continue
+		}
 		out = append(out, int32(int(row)*cols+int(col)))
 	}
 	return out

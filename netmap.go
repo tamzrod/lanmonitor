@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"strings"
 )
@@ -100,7 +101,9 @@ func (s netSpec) canonical() string {
 func (s netSpec) String() string { return s.canonical() }
 
 // parseSpec validates an IPv4 CIDR between /16 and /24 and derives the canvas
-// grid. The grid is roughly square: /24 is 16x16, /16 is 256x256.
+// grid. The grid is always square: side = ceil(sqrt(total addresses)), so /24
+// is 16x16, /23 is 23x23, /19 is 91x91 and /16 is 256x256. The square canvas
+// keeps the cells square and the minimap an exact scaled copy of the map.
 func parseSpec(text string) (netSpec, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -125,15 +128,15 @@ func parseSpec(text string) (netSpec, error) {
 	var base [4]byte
 	copy(base[:], ip4)
 	hostBits := 32 - ones
-	rows := 1 << (hostBits / 2)
-	cols := 1 << (hostBits - hostBits/2)
+	slots := 1 << hostBits
+	side := int(math.Ceil(math.Sqrt(float64(slots))))
 	return netSpec{
 		base:   base,
 		ones:   ones,
-		slots:  1 << hostBits,
-		usable: 1<<hostBits - 2,
-		cols:   cols,
-		rows:   rows,
+		slots:  slots,
+		usable: slots - 2,
+		cols:   side,
+		rows:   side,
 	}, nil
 }
 

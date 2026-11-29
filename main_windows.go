@@ -276,7 +276,10 @@ func invalidateRow(row int) {
 		return
 	}
 	cellDevH := cellH * view.scale()
-	y := a.Y + int(float64(row)*cellDevH)
+	// Use the camera transform, not the raw row offset: the map is centred when it
+	// is smaller than the viewport, so the origin is not at the canvas top.
+	_, y0 := view.worldToDevice(0, float64(row)*cellH)
+	y := int(y0)
 	h := int(math.Ceil(cellDevH)) + 2
 	r := rect{
 		Left:   int32(a.X),
