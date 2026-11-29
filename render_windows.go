@@ -81,13 +81,27 @@ func (d *dibSection) pixels() []uint32 {
 	return unsafe.Slice((*uint32)(d.bits), d.w*d.h)
 }
 
-// gdiBuffer is the double buffer for the window client area.
+// gdiBuffer is the double buffer for the window client area. depth is the
+// colour depth of the bitmap; a 1-bit buffer dithers every fill, which is what
+// the field report showed as a black-and-white checkerboard.
 type gdiBuffer struct {
-	dc  uintptr
-	bmp uintptr
-	old uintptr
-	w   int
-	h   int
+	dc    uintptr
+	bmp   uintptr
+	old   uintptr
+	w     int
+	h     int
+	depth int
+}
+
+// screenDC returns a device context in the screen's colour format and the window
+// that owns it (0 for the screen). Callers must pass both to ReleaseDC.
+func screenDC() (uintptr, uintptr) {
+	if mainWindow != 0 {
+		if dc := call(user32, "GetDC", mainWindow); dc != 0 {
+			return dc, mainWindow
+		}
+	}
+	return call(user32, "GetDC", uintptr(0)), 0
 }
 
 func (b *gdiBuffer) ensure(w, h int) bool {
@@ -98,17 +112,46 @@ func (b *gdiBuffer) ensure(w, h int) bool {
 		return true
 	}
 	b.release()
-	dc := call(gdi32, "CreateCompatibleDC", uintptr(0))
-	if dc == 0 {
+
+	// CreateCompatibleBitmap copies the format of the DC it is given, and the
+	// default bitmap of a memory DC is 1-bit monochrome. Creating this bitmap
+	// from a memory DC therefore produced a monochrome buffer, and every solid
+	// brush fill came out as a black-and-white dither instead of a solid colour.
+	// The bitmap has to be created from a colour DC: the window or the screen.
+	src, owner := screenDC()
+	if src == 0 {
 		return false
 	}
-	bmp := call(gdi32, "CreateCompatibleBitmap", dc, uintptr(w), uintptr(h))
+	if depth := int(call(gdi32, "GetDeviceCaps", src, uintptr(bitsPixel))); depth < 8 {
+		call(user32, "ReleaseDC", owner, src)
+		return false
+	}
+	dc := call(gdi32, "CreateCompatibleDC", src)
+	if dc == 0 {
+		call(user32, "ReleaseDC", owner, src)
+		return false
+	}
+	bmp := call(gdi32, "CreateCompatibleBitmap", src, uintptr(w), uintptr(h))
+	call(user32, "ReleaseDC", owner, src)
 	if bmp == 0 {
 		call(gdi32, "DeleteDC", dc)
 		return false
 	}
+
+	var bm bitmap
+	if call(gdi32, "GetObjectW", bmp, unsafe.Sizeof(bm), unsafe.Pointer(&bm)) != 0 {
+		b.depth = int(bm.BitsPixel)
+	}
+	if b.depth > 0 && b.depth < 8 {
+		// Never paint through a monochrome buffer; draw to the window instead.
+		call(gdi32, "DeleteObject", bmp)
+		call(gdi32, "DeleteDC", dc)
+		return false
+	}
+
 	b.dc = dc
 	b.bmp = bmp
+	b.depth = maxInt(b.depth, 8)
 	b.old = call(gdi32, "SelectObject", dc, bmp)
 	b.w = w
 	b.h = h

@@ -70,6 +70,15 @@ released.
 * The discovery queue is safe under concurrent viewport hints from the UI thread
   and dispatch on the engine goroutine (verified with the race detector).
 * `hostRecord` is 16 bytes, so a `/16` map costs about 1 MB.
+* **Canvas rendering (field-test correction).** The double buffer was created
+  with `CreateCompatibleBitmap` on a memory DC. A memory DC's default bitmap is
+  1-bit, so the buffer came out monochrome and every solid brush fill was
+  converted to a black-and-white dither: the checkerboard reported in the first
+  Windows field test, with no green cells despite successful replies. The buffer
+  is now created from the window (or screen) DC, its colour depth is verified
+  with `GetObjectW`, and painting falls back to the window DC if it is ever
+  below 8 bits per pixel. The Version 3 palette is unchanged, and a test pins
+  it.
 
 ## v3 - unreleased
 

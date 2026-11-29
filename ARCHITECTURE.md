@@ -57,7 +57,11 @@ the cell is large enough for it, so no unreadable or clipped label is drawn.
 
 * One window, zero native controls on the canvas. Cells are GDI rectangles drawn
   inside the `BeginPaint` clip.
-* A compatible-bitmap double buffer is blitted only for the clip rectangle.
+* A compatible-bitmap double buffer is blitted only for the clip rectangle. The
+  bitmap is created from the window (or screen) DC, never from a memory DC: a
+  memory DC's default bitmap is 1-bit, so the buffer would be monochrome and
+  every solid fill would be dithered black and white. The depth is checked with
+  `GetObjectW`, and below 8 bits painting goes straight to the window DC.
 * Subpixel and minimap views are 32-bit top-down DIB sections filled through
   `unsafe.Slice` and copied with a single `BitBlt`, which is far cheaper than
   tens of thousands of `FillRect` calls.
@@ -112,11 +116,11 @@ of a real network.
 
 | Measurement | Value | How |
 | --- | --- | --- |
-| Portable executable, V4 | 2,511,872 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
+| Portable executable, V4 | 2,513,920 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
 | Portable executable, V3 | 2,379,264 bytes (2.27 MiB) | same flags, `main` at `de488aa` |
-| Executable growth | +132,608 bytes (+5.6 %) | comparison of the two builds |
+| Executable growth | +134,656 bytes (+5.7 %) | comparison of the two builds |
 | V4 SHA256 | see [VERSION-4.md](VERSION-4.md); rebuilds are not bit-identical across toolchains | `sha256sum` |
-| Host test suite | 119 tests and subtests pass in 10.3 s | `go test ./...` |
+| Host test suite | 121 tests and subtests pass in 10.3 s | `go test ./...` |
 | Race detector | pass, 13.7 s | `go test -race ./...` |
 | Simulated `/16` sweep, unlimited rate, 512 workers, 50 ms simulated RTT | 54.6 ms, 8.8 MB allocated, 5,226 allocations | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` |
 | Request-rate limiter | 254 probes at 100 req/s took at least 2.0 s | `TestScanRateIsBounded` |
@@ -164,7 +168,13 @@ Notes collected while building V4, in the order they mattered.
 8. **Optimise the representation before the algorithm.** Shrinking
    `hostRecord` from 32 to 16 bytes halved the `/16` map to about 1 MB, which
    matters more for the "lightweight" promise than any scan micro-optimisation.
-9. **Test with the race detector early.** The viewport hint arrives on the UI
+9. **A memory DC's default bitmap is monochrome.** `CreateCompatibleBitmap`
+   copies the format of the DC it is handed, and `CreateCompatibleDC(NULL)`
+   starts with a 1x1 1-bit bitmap. Creating the back buffer from it turned every
+   solid brush fill into a black-and-white halftone, which is exactly the
+   checkerboard the first Windows field test reported. The bitmap must come from
+   a colour DC, and the depth is now asserted at runtime and in a test.
+10. **Test with the race detector early.** The viewport hint arrives on the UI
    thread while the engine dispatches from its own goroutine; the queue needed a
    mutex, and the tests found it before a user could.
 

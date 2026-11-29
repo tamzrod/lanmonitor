@@ -262,10 +262,10 @@ The v4 candidate was verified with automated checks only, on a Linux build host
 | Formatting | `gofmt -l *.go` | no output |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
-| Host tests | `go test ./...` | pass, 119 tests and subtests, 10.3 s |
+| Host tests | `go test ./...` | pass, 121 tests and subtests, 10.3 s |
 | Race detector | `go test -race ./...` | pass, 13.7 s |
 | Windows test compile | `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` | pass |
-| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,511,872 bytes |
+| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,513,920 bytes |
 | V3 baseline build | same command from `main` at `de488aa` | pass, 2,379,264 bytes |
 | Simulated `/16` benchmark | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` | 54.6 ms, 8.8 MB, 5,226 allocations |
 

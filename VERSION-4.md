@@ -37,7 +37,7 @@ Stages were implemented and verified in the requested order.
 | Separate scan and monitoring behaviour | Independent scan and monitor lines, terminal-result counters, cancellation that keeps results |
 | Integration, regression, performance testing | see sections 3 and 4 |
 | Documentation and learning notebook | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `ADAPTIVE.md`, `BUILD.md`, this report |
-| V4 candidate build | `lanmonitor-v4.exe`, 2,511,872 bytes |
+| V4 candidate build | `lanmonitor-v4.exe`, 2,513,920 bytes |
 
 ## 3. Automated tests and checks
 
@@ -45,7 +45,7 @@ Run on the development host (Linux, Go 1.24). Commands are exactly as run.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Host tests | `go test ./...` | pass, 119 tests and subtests, 10.3 s |
+| Host tests | `go test ./...` | pass, 121 tests and subtests, 10.3 s |
 | Race detector | `go test -race ./...` | pass, 13.7 s |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
@@ -80,9 +80,9 @@ this environment.
 
 | Measurement | V3 | V4 |
 | --- | --- | --- |
-| Portable executable | 2,379,264 bytes | 2,511,872 bytes (+5.6 %) |
+| Portable executable | 2,379,264 bytes | 2,513,920 bytes (+5.7 %) |
 | Build flags | `-trimpath -ldflags="-s -w -H windowsgui"` | same |
-| SHA256 | `2524a2cb…46271b` | `aa9daea8…66e5ac7` (rebuilds are not bit-identical across toolchains) |
+| SHA256 | `2524a2cb…46271b` | `f4c9053f…064794` (rebuilds are not bit-identical across toolchains) |
 | Simulated `/16` sweep | not supported | 54.6 ms, 8.8 MB allocated, 5,226 allocations, 512 workers, unlimited rate |
 | Rate limiter | n/a | 254 probes at 100 req/s took ≥ 2.0 s |
 | `/16` at default 250 req/s | n/a | ≈ 262 s (arithmetic, dispatch-bound) |
@@ -128,11 +128,55 @@ the window is minimised. Network work continues while minimised.
 Do not run `/16` or `/19` sweeps against production infrastructure. Prefer an
 isolated lab or a simulated responder set.
 
-## 7. Status
+## 7. Field-test correction (after `44e6367`)
+
+The first Windows field test found a rendering regression: a `/24` sweep
+completed 254/254 in about one second with 11 responding devices, but every cell
+was a black-and-white dithered checkerboard and no green cell appeared.
+
+**Root cause.** `gdiBuffer.ensure` created the double buffer with
+`CreateCompatibleBitmap(dc, w, h)` where `dc` came from
+`CreateCompatibleDC(NULL)`. `CreateCompatibleBitmap` copies the format of the DC
+it is given, and the default bitmap of a memory DC is 1x1 **1-bit monochrome**.
+The back buffer was therefore monochrome, and GDI converted every solid brush
+fill to a black-and-white halftone, which is the checkerboard that was observed.
+The Version 3 renderer painted straight into the window DC and never hit this.
+
+**Fix.** The bitmap is now created from a colour DC — the window DC, falling back
+to the screen DC — and its depth is read back with `GetObjectW`. If the depth is
+ever below 8 bits, painting falls back to the window DC instead of using the
+buffer. The minimap and aggregated DIB paths were already 32-bit and are
+unchanged except for the now-colour destination.
+
+**Palette.** Unchanged and identical to Version 3: responding `#00459520`
+(solid green), no response `#00606060` (dark grey), lost `#004040D0` (red),
+suspect `#000099DD` (orange), not scanned `#00AAAAAA` (light grey). Version 4
+adds in-progress (blue) and local-error (purple). A test pins the five Version 3
+values so they cannot drift.
+
+**Tests added.**
+`TestStatePaletteMatchesVersion3` (exact V3 COLORREFs and palette ordering),
+`TestDIBColorFromColorref` (COLORREF to 32-bit DIB encoding, Windows),
+`TestBackBufferIsColour` (creates the buffer, asserts `depth >= 8`, fills green,
+grey and unscanned and reads the pixels back with `GetPixel`, Windows),
+`TestMinimapDIBIsColourDeep` (DIB section depth and pixel read-back, Windows),
+`TestBackBufferBitmapComesFromColourDC` (source-level guard against creating the
+buffer from a memory DC), and an ABI size check for the new `BITMAP` struct.
+
+The scanning engine, discovery order, monitoring and subnet code were not
+modified.
+
+Candidate after the correction: `lanmonitor-v4.exe`, 2,513,920 bytes, SHA256
+`f4c9053f…064794`. Automated checks: `gofmt`, host and Windows `go vet`, 121 host
+tests, race detector, Windows test compile, cross-build and PE verification all
+pass. A second Windows field test is still required to confirm the visual result;
+this environment has no Windows runtime or Wine.
+
+## 8. Status
 
 **AWAITING_HUMAN_APPROVAL**
 
-* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,511,872 bytes.
+* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,513,920 bytes.
 * Not merged into `main`, no tag, no GitHub release, no `SHA256SUMS.txt`
   publication, no self-approval.
 * Version 3 remains the published release and is unchanged.

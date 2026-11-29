@@ -25,6 +25,7 @@ func TestWin32StructLayout(t *testing.T) {
 		{"minmaxinfo", unsafe.Sizeof(minmaxinfo{}), 40},
 		{"monitorInfo", unsafe.Sizeof(monitorInfo{}), 40},
 		{"bitmapInfoHeader", unsafe.Sizeof(bitmapInfoHeader{}), 40},
+		{"bitmap", unsafe.Sizeof(bitmap{}), 32},
 		{"accel", unsafe.Sizeof(accel{}), 6},
 	}
 	for _, s := range sizes {

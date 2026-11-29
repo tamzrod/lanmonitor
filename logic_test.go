@@ -608,3 +608,31 @@ func TestCanvasMissesOutsideTheMap(t *testing.T) {
 		}
 	}
 }
+
+// TestStatePaletteMatchesVersion3 pins the exact Version 3 colours. Version 4
+// must not drift from them: the field report "no green cells, everything
+// dithered" was a buffer-format bug, not a palette bug, and this test keeps it
+// that way.
+func TestStatePaletteMatchesVersion3(t *testing.T) {
+	want := map[hostState]uintptr{
+		stateResponding: 0x00459520, // green
+		stateLost:       0x004040D0, // red
+		stateNoResponse: 0x00606060, // dark grey
+		stateSuspect:    0x000099DD, // orange
+		stateUnscanned:  0x00AAAAAA, // light grey
+	}
+	for st, c := range want {
+		if got := stateColor(st); got != c {
+			t.Errorf("stateColor(%v) = %#x, want %#x", st, got, c)
+		}
+	}
+	for i, c := range hostStateColors {
+		if c != stateColor(hostState(i)) {
+			t.Errorf("hostStateColors[%d] = %#x, want %#x", i, c, stateColor(hostState(i)))
+		}
+	}
+	if stateColor(stateInProgress) == stateColor(stateResponding) ||
+		stateColor(stateError) == stateColor(stateNoResponse) {
+		t.Error("V4 states must not reuse the V3 device colours")
+	}
+}

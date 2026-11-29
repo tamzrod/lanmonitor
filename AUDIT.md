@@ -327,3 +327,17 @@ in [VERSION-4.md](VERSION-4.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
   but two different non-healthy states collapse to one colour.
 * The 100 ms paint coalescing bounds repaint frequency; it also means a result
   can appear up to 100 ms after it completes.
+
+### Correction log
+
+* **Field test after `44e6367`: monochrome double buffer.** Every cell rendered
+  as a black-and-white checkerboard and no green cell appeared even with 11
+  responding devices. Root cause: `CreateCompatibleBitmap` was called with a
+  memory DC created by `CreateCompatibleDC(NULL)`, and a memory DC's default
+  bitmap is 1-bit, so the back buffer was monochrome and GDI dithered every
+  solid brush fill. Fix: create the bitmap from the window/screen DC, verify its
+  depth with `GetObjectW`, and fall back to direct painting below 8 bpp. Tests:
+  V3 palette equality, COLORREF-to-DIB conversion, a Windows-only back-buffer
+  depth and fill read-back test, a minimap DIB test, and a source-level guard
+  against recreating the buffer from a memory DC. The scanning engine was not
+  touched.

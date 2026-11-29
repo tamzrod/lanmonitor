@@ -85,6 +85,17 @@ type (
 		Work    rect
 		Flags   uint32
 	}
+	// bitmap is the Win32 BITMAP filled by GetObjectW. BitsPixel is the bitmap
+	// colour depth and is what the back buffer regression test asserts on.
+	bitmap struct {
+		Type       int32
+		Width      int32
+		Height     int32
+		WidthBytes int32
+		Planes     uint16
+		BitsPixel  uint16
+		Bits       uintptr
+	}
 )
 
 const (
@@ -226,6 +237,7 @@ const (
 	gwlStyle         = ^uintptr(15)
 
 	logPixelsX       = 88
+	bitsPixel        = 12
 	fwNormal         = 400
 	fwBold           = 700
 	defaultCharset   = 1
