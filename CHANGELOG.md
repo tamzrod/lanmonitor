@@ -1,5 +1,76 @@
 # Changelog
 
+## v4 - candidate, awaiting human approval
+
+Version 4 keeps every Version 3 feature and generalises the tool from one `/24`
+to any IPv4 subnet between `/16` and `/24`. Version 2's adaptive monitoring is
+preserved: the same promotion, demotion and 15 s / 1 s cadence drives the same
+state machine. The candidate is built from branch `v4`; it has not been
+released.
+
+### Added
+
+* **Resizable window.** Minimize, maximize, restore, manual resize, a minimum
+  usable client area, per-monitor DPI awareness and F11 full screen. Window
+  operations never cancel scanning or monitoring.
+* **Virtual canvas.** Every address has a stable logical coordinate. The camera
+  supports wheel zoom around the pointer, click-and-drag panning, fit-to-window
+  (button, double-click, Home), and keeps its centre and zoom across window
+  resizes. Only visible cells are painted; there is no native control per
+  address.
+* **Adaptive level of detail.** Full address, abbreviated address, colour-only,
+  heat and aggregated blocks, chosen from the cell size in device pixels, so no
+  text is drawn when it would be unreadable.
+* **Minimap.** Whole-subnet overview for maps that do not fit the viewport.
+  Shows real device states, the viewport rectangle, drag-to-navigate, hides
+  itself when the whole map is readable, and gives a device that is offline
+  priority over its healthy neighbours in a shared pixel.
+* **Variable CIDR support.** `/16` to `/24`, with exact network and broadcast
+  exclusion. `10.0.1.0` and `10.0.1.255` inside a `/16` are ordinary hosts.
+  `/24` remains the default and keeps the Version 3 grid.
+* **Scalable ping engine.** Bounded worker pool over shared ICMP handles
+  (`IcmpSendEcho` through `iphlpapi.dll`), configurable concurrency, timeout and
+  request rate, cancellation that frees in-flight requests, at most one request
+  per address, and no external `ping.exe` process per address.
+* **Progressive discovery.** Bit-reversed interlaced order reveals the whole
+  footprint early instead of sweeping octet by octet, and viewport hints are
+  served in weighted bursts (eight visible addresses, one background address)
+  so the visible part fills first without starving the rest.
+* **Separate scan and monitoring displays.** A scan line shows completed
+  attempts, total, percentage, responders, non-responders and, when finished,
+  remaining addresses and duration. The monitor line shows monitored, online and
+  offline devices, interval and state. Cancelling a scan keeps its results.
+* **Tests and docs:** engine, discovery, monitor, canvas, minimap, netmap,
+  formatting and scan-order tests, a simulated `/16` benchmark, `ARCHITECTURE.md`
+  with the learning notebook, and `VERSION-4.md`.
+
+### Changed
+
+* The window title carries the version: `LAN Monitor — Version 4`, and the
+  artifact is `lanmonitor-v4.exe`.
+* The canvas grid is derived from the prefix (16x16 for `/24`, 256x256 for
+  `/16`) instead of being a fixed 16x16 map with 254 cells.
+* Probe results are coalesced per canvas row before repaint, so a `/16` sweep
+  does not issue one invalidation per address.
+* Painting is skipped while the window is minimised; network work continues and
+  the counters catch up on restore.
+* The summary line format is unchanged for monitoring, and the scan summary now
+  reports duration, responders, non-responders and remaining addresses.
+* Intra-scan display refresh is driven by a 100 ms UI timer plus coalesced paint
+  requests instead of a repaint per result.
+
+### Fixed
+
+* The interlaced scan order is a true permutation for non-square grids, so a
+  `/16` (256x256) and a `/23` (32x16) both cover every address exactly once.
+* `RatePerSecond == 0` means unlimited in the engine; the UI clamps typed values
+  to the documented minimum instead of silently changing engine semantics.
+* A local ICMP or handle error no longer counts as a discovery miss or as a
+  reply: it never promotes or demotes a device.
+* The discovery queue is safe under concurrent viewport hints from the UI thread
+  and dispatch on the engine goroutine (verified with the race detector).
+* `hostRecord` is 16 bytes, so a `/16` map costs about 1 MB.
+
 ## v3 - unreleased
 
 Host actions and release identity. Version 2's adaptive monitoring is preserved

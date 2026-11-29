@@ -19,12 +19,22 @@ func TestParseSubnet(t *testing.T) {
 		{"  10.0.0.0/24  ", [4]byte{10, 0, 0, 0}, "10.0.0.0/24", nil},
 		{"10.1.2.3/24", [4]byte{10, 1, 2, 0}, "10.1.2.0/24", nil},
 		{"172.16.0.0/24", [4]byte{172, 16, 0, 0}, "172.16.0.0/24", nil},
+		{"10.0.0.0/16", [4]byte{10, 0, 0, 0}, "10.0.0.0/16", nil},
+		{"10.1.255.255/16", [4]byte{10, 1, 0, 0}, "10.1.0.0/16", nil},
+		{"192.168.2.0/23", [4]byte{192, 168, 2, 0}, "192.168.2.0/23", nil},
+		{"192.168.0.0/23", [4]byte{192, 168, 0, 0}, "192.168.0.0/23", nil},
+		{"10.0.0.0/22", [4]byte{10, 0, 0, 0}, "10.0.0.0/22", nil},
+		{"10.0.0.0/21", [4]byte{10, 0, 0, 0}, "10.0.0.0/21", nil},
+		{"10.0.0.0/20", [4]byte{10, 0, 0, 0}, "10.0.0.0/20", nil},
+		{"10.0.0.0/19", [4]byte{10, 0, 0, 0}, "10.0.0.0/19", nil},
+		{"10.0.0.0/18", [4]byte{10, 0, 0, 0}, "10.0.0.0/18", nil},
+		{"10.0.0.0/17", [4]byte{10, 0, 0, 0}, "10.0.0.0/17", nil},
 		{"", [4]byte{}, "", errSubnetSyntax},
 		{"   ", [4]byte{}, "", errSubnetSyntax},
 		{"not-a-subnet", [4]byte{}, "", errSubnetSyntax},
 		{"192.168.1.0", [4]byte{}, "", errSubnetSyntax},
 		{"192.168.1.0/33", [4]byte{}, "", errSubnetSyntax},
-		{"10.0.0.0/16", [4]byte{}, "", errSubnetSize},
+		{"10.0.0.0/15", [4]byte{}, "", errSubnetSize},
 		{"10.0.0.0/25", [4]byte{}, "", errSubnetSize},
 		{"10.0.0.0/32", [4]byte{}, "", errSubnetSize},
 		{"fd00::/24", [4]byte{}, "", errSubnetIPv4},
@@ -48,72 +58,6 @@ func TestHostAddr(t *testing.T) {
 		got := hostAddr(base, i)
 		if want := [4]byte{192, 168, 1, byte(i)}; got != want {
 			t.Errorf("hostAddr(%v, %d) = %v, want %v", base, i, got, want)
-		}
-	}
-}
-
-func TestCellSlot(t *testing.T) {
-	tests := []struct {
-		host int
-		x, y int
-	}{
-		{1, gridX, gridY},
-		{16, gridX + 15*cellWidth, gridY},
-		{17, gridX, gridY + cellHeight},
-		{254, gridX + 13*cellWidth, gridY + 15*cellHeight},
-	}
-	for _, tc := range tests {
-		x, y := cellSlot(tc.host)
-		if x != tc.x || y != tc.y {
-			t.Errorf("cellSlot(%d) = (%d,%d), want (%d,%d)", tc.host, x, y, tc.x, tc.y)
-		}
-	}
-}
-
-func TestGridFitsClientArea(t *testing.T) {
-	for _, host := range []int{hostFirst, hostLast} {
-		x, y := cellSlot(host)
-		if x+cellFillWidth > clientWidth || y+cellFillHeight > clientHeight {
-			t.Errorf("host %d at (%d,%d) overflows %dx%d client area", host, x, y, clientWidth, clientHeight)
-		}
-	}
-}
-
-func TestHostAt(t *testing.T) {
-	tests := []struct {
-		name   string
-		x, y   int
-		want   int
-		wantOK bool
-	}{
-		{"first cell", gridX, gridY, 1, true},
-		{"first cell middle", gridX + cellWidth/2, gridY + cellHeight/2, 1, true},
-		{"last column first row", gridX + 15*cellWidth, gridY, 16, true},
-		{"second row first column", gridX, gridY + cellHeight, 17, true},
-		{"last host", gridX + 13*cellWidth, gridY + 15*cellHeight, 254, true},
-		{"right of last column", gridX + 16*cellWidth, gridY, 0, false},
-		{"far right", clientWidth - 1, gridY, 0, false},
-		{"below grid", gridX, gridY + 16*cellHeight, 0, false},
-		{"left of grid", gridX - 1, gridY, 0, false},
-		{"above grid", gridX, gridY - 1, 0, false},
-		{"unused slot 255", gridX + 14*cellWidth, gridY + 15*cellHeight, 0, false},
-		{"unused slot 256", gridX + 15*cellWidth, gridY + 15*cellHeight, 0, false},
-	}
-	for _, tc := range tests {
-		got, ok := hostAt(tc.x, tc.y)
-		if got != tc.want || ok != tc.wantOK {
-			t.Errorf("%s: hostAt(%d,%d) = %d,%v; want %d,%v", tc.name, tc.x, tc.y, got, ok, tc.want, tc.wantOK)
-		}
-	}
-}
-
-// TestHostAtRoundTrip checks every painted cell maps back to its own host.
-func TestHostAtRoundTrip(t *testing.T) {
-	for host := hostFirst; host <= hostLast; host++ {
-		x, y := cellSlot(host)
-		got, ok := hostAt(x+cellFillWidth/2, y+cellFillHeight/2)
-		if !ok || got != host {
-			t.Fatalf("host %d at (%d,%d) hit-tested as %d,%v", host, x, y, got, ok)
 		}
 	}
 }
@@ -255,23 +199,23 @@ func TestFormatStatus(t *testing.T) {
 	var rec hostRecord
 	rec.observe(true, true, 12)
 
-	got := formatStatus("10.0.0.0/24", 7, rec)
-	for _, want := range []string{"10.0.0.0/24", "Host .7", "Responding", "12 ms", "Promoted"} {
+	got := formatStatus("10.0.0.0/24", "10.0.0.7", rec)
+	for _, want := range []string{"10.0.0.0/24", "10.0.0.7", "Responding", "12 ms", "Promoted"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatStatus = %q, missing %q", got, want)
 		}
 	}
 
 	var quiet hostRecord
-	if got := formatStatus("", 3, quiet); !strings.Contains(got, "(no subnet)") || !strings.Contains(got, "Not scanned") {
+	if got := formatStatus("", "10.0.0.3", quiet); !strings.Contains(got, "(no subnet)") || !strings.Contains(got, "Not scanned") {
 		t.Errorf("formatStatus for empty subnet = %q", got)
 	}
-	if strings.Contains(formatStatus("10.0.0.0/24", 3, quiet), "Promoted") {
+	if strings.Contains(formatStatus("10.0.0.0/24", "10.0.0.3", quiet), "Promoted") {
 		t.Error("unpromoted host reported as promoted")
 	}
 
 	rec.observe(true, false, 0)
-	if got := formatStatus("10.0.0.0/24", 7, rec); !strings.Contains(got, "Suspect") {
+	if got := formatStatus("10.0.0.0/24", "10.0.0.7", rec); !strings.Contains(got, "Suspect") {
 		t.Errorf("suspect status = %q", got)
 	}
 }
@@ -288,8 +232,8 @@ func TestMonitoringCadence(t *testing.T) {
 	if demotionMisses != 2 {
 		t.Errorf("demotion threshold = %d, want 2", demotionMisses)
 	}
-	if pingTimeoutMS >= activeIntervalMS {
-		t.Errorf("probe timeout %d ms must stay below the active interval %d ms", pingTimeoutMS, activeIntervalMS)
+	if defaultPingTimeoutMS >= activeIntervalMS {
+		t.Errorf("probe timeout %d ms must stay below the active interval %d ms", defaultPingTimeoutMS, activeIntervalMS)
 	}
 }
 
@@ -306,13 +250,13 @@ func TestStateColorsAreDistinct(t *testing.T) {
 }
 
 func TestVersionIdentity(t *testing.T) {
-	if appVersion != 3 {
-		t.Errorf("appVersion = %d, want 3", appVersion)
+	if appVersion != 4 {
+		t.Errorf("appVersion = %d, want 4", appVersion)
 	}
 	if appName != "LAN Monitor" {
 		t.Errorf("appName = %q", appName)
 	}
-	if title := windowTitle(); title != "LAN Monitor — Version 3" {
+	if title := windowTitle(); title != "LAN Monitor — Version 4" {
 		t.Errorf("title = %q", title)
 	}
 }
@@ -330,7 +274,11 @@ func TestHostAddress(t *testing.T) {
 		{"192.168.1.0/24", 0, "", false},
 		{"192.168.1.0/24", 255, "", false},
 		{"", 1, "", false},
-		{"10.0.0.0/16", 1, "", false},
+		{"10.0.0.0/16", 1, "10.0.0.1", true},
+		{"10.0.0.0/16", 256, "10.0.1.0", true},
+		{"10.0.0.0/16", 65534, "10.0.255.254", true},
+		{"10.0.0.0/16", 65535, "", false},
+		{"192.168.1.0/16", 65534, "192.168.255.254", true},
 	}
 	for _, tc := range tests {
 		got, err := hostAddress(tc.subnet, tc.host)
@@ -586,7 +534,7 @@ func TestAboutIdentity(t *testing.T) {
 	if aboutQuote != "Gwapong Pilipino Taas Noo Kahit Kanino!" {
 		t.Errorf("aboutQuote = %q", aboutQuote)
 	}
-	if got := windowTitle(); got != "LAN Monitor — Version 3" {
+	if got := windowTitle(); got != "LAN Monitor — Version 4" {
 		t.Errorf("windowTitle() = %q", got)
 	}
 }
@@ -608,18 +556,26 @@ func TestUnavailableMessages(t *testing.T) {
 	}
 }
 
+// TestContextMenuHitTestingEveryCell checks the context-menu hit test on every
+// /24 cell at the natural zoom and on a 100% DPI canvas.
 func TestContextMenuHitTestingEveryCell(t *testing.T) {
+	spec, err := parseSpec("192.168.1.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := newCanvasView(1)
+	v.setArea(clientRect{X: 12, Y: 126, W: 696, H: 448})
+	v.setSpec(spec)
 	for host := hostFirst; host <= hostLast; host++ {
-		x, y := cellSlot(host)
+		x, y, w, h := v.cellDeviceRect(host)
 		points := []struct{ x, y int }{
-			{x, y},
-			{x + cellFillWidth - 1, y},
-			{x, y + cellFillHeight - 1},
-			{x + cellFillWidth - 1, y + cellFillHeight - 1},
-			{x + cellFillWidth/2, y + cellFillHeight/2},
+			{int(x), int(y)},
+			{int(x + w - 1), int(y)},
+			{int(x), int(y + h - 1)},
+			{int(x + w/2), int(y + h/2)},
 		}
 		for _, p := range points {
-			got, ok := hostAt(p.x, p.y)
+			got, ok := v.cellAt(p.x, p.y)
 			if !ok || got != host {
 				t.Fatalf("host %d hit test at (%d,%d) = %d,%v", host, p.x, p.y, got, ok)
 			}
@@ -627,18 +583,28 @@ func TestContextMenuHitTestingEveryCell(t *testing.T) {
 	}
 }
 
-func TestHostAtRejectsOutsideGrid(t *testing.T) {
-	tests := []struct{ x, y int }{
-		{gridX - 1, gridY},
-		{gridX, gridY - 1},
-		{gridX + gridCols*cellWidth, gridY},
-		{gridX, gridY + gridRows*cellHeight},
-		{gridX + 14*cellWidth, gridY + 15*cellHeight},
-		{gridX + 15*cellWidth, gridY + 15*cellHeight},
+// TestCanvasMissesOutsideTheMap pins that the dead space around the map, the
+// unused tail of the last row and the network/broadcast slots are misses.
+func TestCanvasMissesOutsideTheMap(t *testing.T) {
+	spec, err := parseSpec("192.168.1.0/24")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		if got, ok := hostAt(tc.x, tc.y); ok {
-			t.Errorf("hostAt(%d,%d) = %d, want miss", tc.x, tc.y, got)
+	v := newCanvasView(1)
+	v.setArea(clientRect{X: 12, Y: 126, W: 696, H: 448})
+	v.setSpec(spec)
+
+	x0, y0, _, _ := v.cellDeviceRect(spec.usable)
+	misses := []struct{ x, y int }{
+		{int(x0), int(y0 + cellH + 1)},
+		{int(x0 + cellW*3), int(y0)},
+		{11, 200},
+		{12 + 696, 200},
+		{100, 125},
+	}
+	for _, m := range misses {
+		if got, ok := v.cellAt(m.x, m.y); ok {
+			t.Errorf("cellAt(%d,%d) = %d, want miss", m.x, m.y, got)
 		}
 	}
 }

@@ -7,7 +7,7 @@ the reference for the acceptance checklist in [BUILD.md](BUILD.md).
 
 | Round | Started by | Targets | Period |
 | --- | --- | --- | --- |
-| Discovery | **Scan**, **Monitor mode**, or the discovery timer | all 254 usable addresses | 15 s while monitoring |
+| Discovery | **Scan**, **Monitor mode**, or the discovery timer | every usable address of the committed subnet (254 for `/24`, 65,534 for `/16`) | 15 s while monitoring |
 | Active | the active timer | promoted hosts only | 1 s while monitoring |
 
 Monitoring is off at startup and stays off until **Monitor mode** is ticked. A
@@ -42,19 +42,74 @@ Consequences:
   action: the next sweep that reaches it promotes it again.
 * A manual **Scan** promotes whatever answers, because it is a discovery round.
 
-## Concurrency
+## Discovery order and viewport focus
 
-* One goroutine per target, so a sweep of 254 addresses runs in parallel with a
-  short per-probe timeout (500 ms) rather than 254 sequential waits.
-* Each address has its own mutex. A discovery round and an active round can
-  therefore overlap without probing the same address twice at the same time, and
-  a late result cannot overwrite a newer one.
+Version 4 no longer walks the subnet in address order.
+
+* Slots are visited in bit-reversed order over the square canvas grid. Each
+  probe therefore lands in a distant part of the subnet, so the map fills in like
+  an interlaced image instead of octet by octet. The order is a deterministic
+  permutation and every usable address is covered exactly once per cycle.
+* The visible part of the canvas is fed ahead of the background order: the UI
+  posts its visible addresses as a *hint*, and the queue serves eight of them,
+  then one background address, then reloads. This is weighted round-robin, not a
+  priority queue. A moving viewport can only add pending work; it cannot starve
+  the background sweep, restart the cycle or reset the counters.
+* Addresses that are already claimed or already pending are ignored, so moving
+  the viewport never duplicates a request.
+* Results are applied and displayed as they complete; the scan line never waits
+  for the whole cycle.
+
+## Concurrency and rate
+
+* A bounded worker pool, not one goroutine per address. Each worker owns one
+  ICMP handle for the whole cycle, so a `/16` opens `Concurrency` handles, not
+  65,534.
+* `Concurrency` (default 96) bounds how many probes can be in flight.
+  `RatePerSecond` (default 250) bounds how fast requests are dispatched; `0`
+  means unlimited. `TimeoutMS` (default 500) bounds each wait.
+* At most one request per address is in flight, enforced by a concurrent
+  in-flight set (`sync.Map`), so a discovery round and a monitoring round can overlap without
+  probing the same device twice.
 * Only one discovery round runs at a time. If a sweep is requested while one is
   still draining, one additional sweep is queued and started when the running
   round finishes; further requests are folded into that single queued sweep.
 * Active rounds are independent of discovery rounds and of each other: a slow
   probe does not hold up the one-second schedule beyond skipping a tick.
-* The IP map is protected by one mutex; the UI reads a snapshot while painting.
+  Monitoring intervals do not depend on the viewport or the window size.
+* The IP map is protected by one mutex; the UI reads a contiguous snapshot while
+  painting.
+
+## Scan versus monitoring display
+
+The window has one line per operation, so the two are never conflated.
+
+Scan line while running:
+
+```
+Scanning: 25,034 / 65,534 (38%) - 214 responding, 24,820 no response
+```
+
+Scan line when finished or cancelled:
+
+```
+Scan complete: 65,534 / 65,534 (100%) - 511 responding, 65,023 no response - 262.1 s
+Scan stopped: 25,034 / 65,534 (38%) - 214 responding, 24,820 no response - 41.2 s - 40,500 left
+```
+
+The completed counter advances only when a probe reaches a terminal result: a
+reply, a no-response timeout, or a local execution error. Dispatch is not
+counted. A cancelled scan keeps every result it already collected.
+
+Monitor line:
+
+```
+Monitor: off - 65,534 addresses
+Monitor: 511 devices - 496 online, 15 offline - every 1000 ms
+```
+
+A local ICMP or handle error is shown as a local error, never as a device that
+went offline, and never changes promotion or demotion.
 
 ## Cancellation
 
@@ -92,17 +147,19 @@ that was demoted during the round is not updated by it.
 
 | Text | Meaning |
 | --- | --- |
-| `Ready - monitoring off` | Startup state, nothing has been probed |
-| `Discovery scanning <subnet> ...` | A sweep is running |
-| `Discovery running - one more sweep queued` | **Scan** pressed during a sweep |
-| `Scan complete` | Sweep finished, monitoring off |
+| `Scan: idle` | Startup state, nothing has been probed |
+| `Scanning <subnet> ...` | A sweep is running |
+| `Scan running - one more cycle queued` | **Scan** pressed during a sweep |
+| `Scan complete: <n> / <total> ...` | Sweep finished |
+| `Scan stopped: <n> / <total> ...` | Sweep cancelled; collected results kept |
+| `Choose a subnet between /16 and /24 first` | Invalid or empty CIDR |
 | `Monitoring - discovery complete, next sweep in 15 s` | Sweep finished, monitoring on |
-| `Discovery failed - could not open an ICMP handle` | Every probe in the sweep failed to get an ICMP handle |
+| `Monitoring off` | **Monitor mode** unticked |
 | `Stopped` | **Stop** pressed |
 | `Network list refreshed - <n> network(s)` | **Refresh** rebuilt the adapter list |
-| `No IPv4 networks detected - type a /24 manually` | No eligible adapter network was found |
+| `No IPv4 networks detected - type a /16 to /24 manually` | No eligible adapter network was found |
 | `Selected <subnet> - press Scan` | A dropdown entry was chosen while monitoring was off |
-| `<subnet> \| Host .<n> \| <state> \| <rtt> ms \| Promoted` | Hover over a cell |
+| `<subnet> \| Host <ip> \| <state> \| <rtt> \| Promoted` | Hover over a cell |
 
 Hover text is only a report; it does not change monitoring state.
 
@@ -145,8 +202,10 @@ not required to change networks.
 
 ## Known behaviour worth knowing during acceptance
 
-* A sweep is a burst of 254 echo requests; on a busy or fragile network this is
-  visible in a packet capture and may briefly exceed an ICMP rate limit.
+* A sweep is a burst of echo requests: 254 for a `/24`, 65,534 for a `/16`. The
+  request rate is capped (250/s by default) and is user-editable, so the burst
+  can be slowed on a fragile network. A `/16` at the default rate takes about
+  262 seconds.
 * Windows may suppress replies to a host that is in sleep, and firewalls may drop
   echo requests, so a demoted host is not necessarily offline.
 * The first sweep after enabling monitoring starts immediately; the second starts

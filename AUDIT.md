@@ -266,3 +266,64 @@ the release notes and the release evidence.
 * `ptrFromUintptr` is a narrow unsafe conversion for the `WM_NOTIFY` payload; the
   pointer comes from Windows and is used only inside the message handler.
 * Releases are not code-signed, so SmartScreen may warn.
+
+## Version 4 addendum
+
+Version 4 adds native window behaviour, DPI awareness, a virtual canvas and a
+different probe path. The scope below is new or changed relative to Version 3.
+
+### New Win32 surface
+
+| API | Use | Notes |
+| --- | --- | --- |
+| `SetProcessDpiAwarenessContext` | per-monitor v2 awareness | called before any window is created; falls back to the V3 process awareness when absent |
+| `WM_DPICHANGED`, `GetDpiForWindow` | DPI tracking | the suggested rectangle is applied on `WM_DPICHANGED`; layout units stay at 96 DPI |
+| `WM_GETMINMAXINFO`, `AdjustWindowRectEx` | minimum window size | minimum client area converted to a frame at the current DPI |
+| `WM_MOUSEWHEEL` | cursor-anchored zoom | wheel deltas are converted to a zoom factor; the world point under the pointer is preserved |
+| `SetTimer` / `KillTimer` | 100 ms UI tick, 15 s discovery, 1 s active rounds | timers are created and destroyed on the UI thread |
+| `CreateCompatibleDC`, `CreateCompatibleBitmap`, `BitBlt` | client double buffer | rebuilt only when the client size changes |
+| `CreateDIBSection`, `FrameRect` | minimap and aggregated view | 32-bit top-down DIB; one blit per frame |
+| `IcmpCreateFile`, `IcmpSendEcho`, `IcmpCloseHandle` (`iphlpapi.dll`) | probes | one handle per worker, closed with the cycle; no `ping.exe` process per address |
+
+No shell, `cmd.exe` or string interpolation is used for probing or for the
+context-menu clients. The client commands keep the Version 3 construction and
+validation.
+
+### Unsafe review
+
+* `dibSection.pixels` builds a slice over the `CreateDIBSection` pointer for
+  `w*h` `uint32` values. The size comes from the same dimensions passed to
+  `CreateDIBSection`; the slice is only used between creation and release, and
+  the DIB is released when the dimensions change.
+* The ICMP reply buffer is a fixed-size `[]byte` whose first bytes are read
+  through an `ICMP_ECHO_REPLY` struct. The status and round-trip time are read
+  from that buffer only when `IcmpSendEcho` reports a non-zero reply count.
+* `WM_MOUSEWHEEL` coordinates are screen coordinates; they are converted with
+  `ScreenToClient` before they reach the camera.
+* The DPI context constant is the documented pseudo-handle
+  `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`, passed as an opaque `uintptr`.
+
+### Static and automated checks for Version 4
+
+`gofmt`, host and Windows `go vet`, host tests, `go test -race`, and the Windows
+test compile all pass. The added tests cover subnet arithmetic, canvas and
+minimap geometry, discovery order and engine semantics, monitoring rounds and
+formatting, and the Win32 struct sizes used by the new calls. The V4 details are
+in [VERSION-4.md](VERSION-4.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Version 4 residual risks
+
+* No Windows GUI run, so its `WM_DPICHANGED` and multi-monitor behaviour is
+  untested on hardware. The DPI rectangle and layout code is reviewed only.
+* The real ICMP path (`IcmpSendEcho` with a shared handle) is not exercised by
+  host tests; the engine is tested with a simulated pinger. `IcmpSendEcho` is
+  synchronous per worker, so a probe cannot exceed its timeout by more than the
+  scheduling delay.
+* A `/16` sweep is a large burst even at the default rate. The rate is
+  user-visible and documented, but nothing prevents a user from setting it high
+  on a production network.
+* Aggregated and minimap pixels keep the highest-priority state in a block; a
+  healthy host can share a pixel with an offline one and the offline colour wins,
+  but two different non-healthy states collapse to one colour.
+* The 100 ms paint coalescing bounds repaint frequency; it also means a result
+  can appear up to 100 ms after it completes.

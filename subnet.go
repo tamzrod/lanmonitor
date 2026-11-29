@@ -9,7 +9,7 @@ import (
 // canonical subnet changes, so results from a round started on an older
 // subnet are rejected even if the user later returns to the same subnet.
 type subnetState struct {
-	base      [4]byte
+	spec      netSpec
 	canonical string
 	session   uint64
 }
@@ -21,6 +21,7 @@ type commitResult struct {
 	Base      [4]byte
 	Canonical string
 	Session   uint64
+	Spec      netSpec
 	Changed   bool
 	Err       error
 }
@@ -28,10 +29,14 @@ type commitResult struct {
 // subnetModel owns the committed subnet and the host map. The Windows layer
 // reads it for every scan, monitor round, hover status and context-menu action;
 // the editable ComboBox text is never used as the source of truth.
+//
+// The host map is allocated per committed subnet and indexed 1..usable. Its
+// size, meaning and content do not depend on the window, the zoom or the screen
+// resolution.
 type subnetModel struct {
-	mu    sync.Mutex
+	mu    sync.RWMutex
 	state subnetState
-	hosts [hostLast + 1]hostRecord
+	hosts []hostRecord
 }
 
 func newSubnetModel() *subnetModel { return &subnetModel{} }
@@ -41,93 +46,112 @@ func newSubnetModel() *subnetModel { return &subnetModel{} }
 // a no-op that keeps the map and the session. Invalid text leaves everything
 // unchanged and reports the parse error.
 func (m *subnetModel) Commit(text string) commitResult {
-	base, canonical, err := parseSubnet(text)
+	spec, err := parseSpec(text)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err != nil {
 		return commitResult{
-			Base:      m.state.base,
+			Base:      m.state.spec.base,
 			Canonical: m.state.canonical,
 			Session:   m.state.session,
+			Spec:      m.state.spec,
 			Err:       err,
 		}
 	}
+	canonical := spec.canonical()
 	if m.state.valid() && m.state.canonical == canonical {
 		return commitResult{
-			Base:      m.state.base,
+			Base:      spec.base,
 			Canonical: canonical,
 			Session:   m.state.session,
+			Spec:      spec,
 		}
 	}
 
-	m.state = subnetState{base: base, canonical: canonical, session: m.state.session + 1}
-	m.hosts = [hostLast + 1]hostRecord{}
+	m.state = subnetState{spec: spec, canonical: canonical, session: m.state.session + 1}
+	m.hosts = make([]hostRecord, spec.usable+1)
 	return commitResult{
-		Base:      base,
+		Base:      spec.base,
 		Canonical: canonical,
 		Session:   m.state.session,
+		Spec:      spec,
 		Changed:   true,
 	}
 }
 
 // Current returns the committed subnet and the session rounds must carry.
 func (m *subnetModel) Current() (base [4]byte, canonical string, session uint64, ok bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.state.base, m.state.canonical, m.state.session, m.state.valid()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.state.spec.base, m.state.canonical, m.state.session, m.state.valid()
+}
+
+// Spec returns the committed subnet geometry.
+func (m *subnetModel) Spec() netSpec {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.state.spec
 }
 
 // Session returns the current scan session without exposing the subnet.
 func (m *subnetModel) Session() uint64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.state.session
 }
 
 // CanonicalText returns the committed CIDR, or "" when nothing is committed.
 func (m *subnetModel) CanonicalText() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.state.canonical
 }
 
-// Snapshot copies the host map for painting.
-func (m *subnetModel) Snapshot() [hostLast + 1]hostRecord {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.hosts
+// SnapshotRange copies hosts [lo, hi) for painting. Canvas indexes are
+// row-major, so one lock and one copy cover every visible row.
+func (m *subnetModel) SnapshotRange(lo, hi int, dst []hostRecord) []hostRecord {
+	dst = dst[:0]
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if lo < 1 {
+		lo = 1
+	}
+	if hi > len(m.hosts) {
+		hi = len(m.hosts)
+	}
+	if lo >= hi {
+		return dst
+	}
+	return append(dst, m.hosts[lo:hi]...)
 }
 
 // Host returns the current record of one address.
 func (m *subnetModel) Host(i int) hostRecord {
-	if i < hostFirst || i > hostLast {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if i < 1 || i >= len(m.hosts) {
 		return hostRecord{}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	return m.hosts[i]
 }
 
 // Targets returns the addresses a round must probe: every usable host for a
 // discovery sweep, only promoted hosts for an active round.
 func (m *subnetModel) Targets(discovery bool) []int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return targets(discovery, m.hosts[:])
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return targets(discovery, m.hosts)
 }
 
 // Observe applies a probe result only when the round belongs to the current
 // session and, for an active round, the host is still promoted. A result from a
 // cancelled or replaced round is dropped.
 func (m *subnetModel) Observe(session uint64, i int, discovery, responded bool, rttMS uint32) bool {
-	if i < hostFirst || i > hostLast {
-		return false
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if session != m.state.session || !m.state.valid() {
+	if session != m.state.session || !m.state.valid() || i < 1 || i >= len(m.hosts) {
 		return false
 	}
 	if !discovery && !m.hosts[i].promoted {
@@ -135,6 +159,101 @@ func (m *subnetModel) Observe(session uint64, i int, discovery, responded bool, 
 	}
 	m.hosts[i].observe(discovery, responded, rttMS)
 	return true
+}
+
+// ObserveError records a local execution error, which is not evidence that a
+// device is offline: promotion and the demotion counters are left untouched.
+func (m *subnetModel) ObserveError(session uint64, i int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if session != m.state.session || !m.state.valid() || i < 1 || i >= len(m.hosts) {
+		return false
+	}
+	m.hosts[i].observeError()
+	return true
+}
+
+// MarkPending marks a dispatched address as in flight so it can be drawn as
+// "Scanning" without pretending that a result arrived.
+func (m *subnetModel) MarkPending(session uint64, i int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if session != m.state.session || !m.state.valid() || i < 1 || i >= len(m.hosts) {
+		return false
+	}
+	m.hosts[i].markPending()
+	return true
+}
+
+// MinimapStates aggregates the whole host map into the minimap grid. Offline
+// devices win over healthy ones so an aggregated pixel never hides a host that
+// stopped answering.
+func (m *subnetModel) MinimapStates(spec netSpec, mini minimap) []hostState {
+	out := make([]hostState, mini.Cols*mini.Rows)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.hosts) != spec.usable+1 {
+		return out
+	}
+	block := make([]hostState, 0, 64)
+	for mr := 0; mr < mini.Rows; mr++ {
+		for mc := 0; mc < mini.Cols; mc++ {
+			c0, r0, c1, r1 := mini.block(spec, mc, mr)
+			block = block[:0]
+			for row := r0; row <= r1; row++ {
+				for col := c0; col <= c1; col++ {
+					if i, ok := spec.cell(col, row); ok {
+						block = append(block, m.hosts[i].state)
+					}
+				}
+			}
+			out[mr*mini.Cols+mc] = aggregateState(block)
+		}
+	}
+	return out
+}
+
+// Counts returns the map counters the status lines need, computed under one
+// lock.
+func (m *subnetModel) Counts() hostCounts {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var c hostCounts
+	c.Total = len(m.hosts) - 1
+	if c.Total < 0 {
+		c.Total = 0
+	}
+	for i := 1; i < len(m.hosts); i++ {
+		h := m.hosts[i]
+		if h.promoted {
+			c.Monitored++
+			if h.state == stateResponding {
+				c.Online++
+			} else {
+				c.Offline++
+			}
+		}
+		switch h.state {
+		case stateResponding:
+			c.Responding++
+		case stateNoResponse:
+			c.NoResponse++
+		case stateError:
+			c.Errors++
+		}
+	}
+	return c
+}
+
+// hostCounts is a consistent snapshot of the map counters.
+type hostCounts struct {
+	Total      int
+	Monitored  int
+	Online     int
+	Offline    int
+	Responding int
+	NoResponse int
+	Errors     int
 }
 
 // subnetController keeps the editable ComboBox text separate from the
@@ -171,11 +290,11 @@ func (c *subnetController) CommitPending() commitResult {
 	return r
 }
 
-// CommitPendingIfValid commits only text that already parses. The 15 s sweep
-// uses it so a manually typed CIDR takes effect while monitoring continues;
-// partial text is left for the user to finish.
+// CommitPendingIfValid commits only text that already parses. The periodic
+// sweep uses it so a manually typed CIDR takes effect while monitoring
+// continues; partial text is left for the user to finish.
 func (c *subnetController) CommitPendingIfValid() (commitResult, bool) {
-	if _, _, err := parseSubnet(c.pending); err != nil {
+	if _, err := parseSpec(c.pending); err != nil {
 		return commitResult{}, false
 	}
 	return c.CommitPending(), true
@@ -227,7 +346,7 @@ func (c *subnetController) Refresh() string {
 // the label must map back to the CIDR that the entry stands for.
 func resolveSubnetInput(text string, candidates []networkCandidate) string {
 	trimmed := strings.TrimSpace(text)
-	if _, _, err := parseSubnet(trimmed); err == nil {
+	if _, err := parseSpec(trimmed); err == nil {
 		return trimmed
 	}
 	for _, c := range candidates {

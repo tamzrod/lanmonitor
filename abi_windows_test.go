@@ -22,6 +22,10 @@ func TestWin32StructLayout(t *testing.T) {
 		{"icmpEchoReply", unsafe.Sizeof(icmpEchoReply{}), 40},
 		{"nmhdr", unsafe.Sizeof(nmhdr{}), 24},
 		{"initCommonControlsEx", unsafe.Sizeof(initCommonControlsEx{}), 8},
+		{"minmaxinfo", unsafe.Sizeof(minmaxinfo{}), 40},
+		{"monitorInfo", unsafe.Sizeof(monitorInfo{}), 40},
+		{"bitmapInfoHeader", unsafe.Sizeof(bitmapInfoHeader{}), 40},
+		{"accel", unsafe.Sizeof(accel{}), 6},
 	}
 	for _, s := range sizes {
 		if s.got != s.want {

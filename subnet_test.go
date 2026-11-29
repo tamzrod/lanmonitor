@@ -63,7 +63,7 @@ func TestSubnetCommitInvalidKeepsAuthoritativeState(t *testing.T) {
 	}{
 		{"", errSubnetSyntax},
 		{"not a subnet", errSubnetSyntax},
-		{"10.0.0.0/16", errSubnetSize},
+		{"10.0.0.0/25", errSubnetSize},
 		{"fd00::/24", errSubnetIPv4},
 	}
 	for _, tc := range cases {
@@ -202,12 +202,12 @@ func TestSubnetControllerInvalidManualEntryIsNotCommitted(t *testing.T) {
 	c := newSubnetController()
 	first := c.Select("192.168.1.0/24")
 
-	c.SetText("10.0.0.0/16")
+	c.SetText("10.0.0.0/25")
 	r := c.CommitPending()
 	if !errors.Is(r.Err, errSubnetSize) {
 		t.Fatalf("invalid manual entry error = %v", r.Err)
 	}
-	if got := c.Text(); got != "10.0.0.0/16" {
+	if got := c.Text(); got != "10.0.0.0/25" {
 		t.Errorf("invalid text was replaced with %q", got)
 	}
 	if _, canonical, session, _ := c.Model().Current(); canonical != first.Canonical || session != first.Session {
@@ -380,7 +380,7 @@ func TestSubnetControllerTimerCommitIgnoresInvalidText(t *testing.T) {
 	c := newSubnetController()
 	a := c.Select("192.168.1.0/24")
 
-	for _, text := range []string{"", "10.0.0.", "10.0.0.0/16", "not a subnet"} {
+	for _, text := range []string{"", "10.0.0.", "10.0.0.0/25", "not a subnet"} {
 		c.SetText(text)
 		if r, ok := c.CommitPendingIfValid(); ok {
 			t.Errorf("CommitPendingIfValid(%q) = %+v, want no commit", text, r)

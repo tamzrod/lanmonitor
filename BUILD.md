@@ -252,6 +252,51 @@ Display
 - Check that text and controls are legible at 100 %, 150 % and 200 % display
   scaling.
 
+## Verification performed for v4
+
+The v4 candidate was verified with automated checks only, on a Linux build host
+(Go 1.24, 4 vCPU). No Windows runtime or GUI acceptance was performed.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Formatting | `gofmt -l *.go` | no output |
+| Host vet | `go vet ./...` | pass |
+| Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
+| Host tests | `go test ./...` | pass, 119 tests and subtests, 10.3 s |
+| Race detector | `go test -race ./...` | pass, 13.7 s |
+| Windows test compile | `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` | pass |
+| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,511,872 bytes |
+| V3 baseline build | same command from `main` at `de488aa` | pass, 2,379,264 bytes |
+| Simulated `/16` benchmark | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` | 54.6 ms, 8.8 MB, 5,226 allocations |
+
+The V4 test additions cover:
+
+* `netmap_test.go` — CIDR parsing and validation for `/16`–`/24`, usable counts,
+  network/broadcast exclusion including `10.0.1.0` and `10.0.1.255` inside a
+  `/16`, deterministic host-index/address/slot mapping, and the 16-byte host
+  record.
+* `scanorder_test.go` — the interlaced order is a permutation, deterministic,
+  complete and interlaced for `/16`, `/20`, `/22`, `/23` and `/24`.
+* `scan_test.go` — bounded workers, one probe per address, request-rate limit,
+  cancellation, local errors, progress counters, and a full simulated `/16`
+  sweep with viewport hints.
+* `monitor_test.go`, `format_test.go`, `discovery_test.go` — monitoring rounds,
+  cancellation state, number/duration formatting, viewport hint coverage and
+  guaranteed background completion.
+* `canvas_test.go`, `minimap_test.go` — zoom at the pointer, pan, fit, clamps,
+  centre preservation, level-of-detail thresholds, visible ranges, minimap
+  geometry, aggregation priority and auto-hide.
+* `abi_windows_test.go` — Win32 struct sizes used by the new window, DPI and DIB
+  calls (compiled and run by the Windows CI job).
+
+`cmd/verify-pe` and the asset checks are unchanged and still run as before.
+
+The candidate's SHA256 is recorded in [VERSION-4.md](VERSION-4.md); rebuilds are
+not guaranteed to be bit-identical across toolchains, so verify the checksum
+against the file that was actually reviewed. The Windows acceptance checklist in
+this file still applies, extended by the V4 field tests in
+[VERSION-4.md](VERSION-4.md).
+
 ## Verification performed for v3
 
 The v3 candidate was verified with automated checks only, on a Linux build host:

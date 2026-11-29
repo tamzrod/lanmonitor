@@ -8,42 +8,31 @@ import (
 	"strings"
 )
 
-// Application identity. Versioning is integer-only: v3.
+// Application identity. Versioning is integer-only: v4.
 const (
 	appName        = "LAN Monitor"
-	appVersion     = 3
+	appVersion     = 4
 	projectURL     = "https://github.com/tamzrod/lanmonitor"
 	aboutQuote     = "Gwapong Pilipino Taas Noo Kahit Kanino!"
 	supportMessage = "This software is completely free. If you find it useful, consider supporting its development."
 )
 
-// Address map and grid geometry. The map is fixed: the usable hosts of a /24.
+// Host map bounds of the default /24. Larger subnets derive their bounds from
+// the committed netSpec, so no code assumes a 254-address map any more.
 const (
 	hostFirst = 1
 	hostLast  = 254
-
-	gridCols = 16
-	gridRows = 16
-	gridX    = 12
-	gridY    = 100
-
-	cellWidth      = 43
-	cellHeight     = 28
-	cellFillWidth  = 40
-	cellFillHeight = 25
-
-	clientWidth  = 720
-	clientHeight = 560
 )
 
 // Monitoring cadence and probe settings.
 const (
-	pingTimeoutMS   = 500
-	pingPayloadSize = 32
+	defaultPingTimeoutMS = 500
+	pingPayloadSize      = 32
 
-	// discoveryIntervalMS is the period of the full /24 sweep.
+	// discoveryIntervalMS is the period of the periodic discovery sweep that
+	// runs while monitoring is enabled.
 	discoveryIntervalMS = 15000
-	// activeIntervalMS is the period of the probe sent to promoted hosts.
+	// activeIntervalMS is the period of the probe round sent to promoted hosts.
 	activeIntervalMS = 1000
 	// demotionMisses is the number of consecutive discovery sweeps a promoted
 	// host may miss before it stops being polled actively.
@@ -64,9 +53,6 @@ const (
 )
 
 var (
-	errSubnetSyntax  = errors.New("enter an IPv4 /24 subnet, for example 192.168.1.0/24")
-	errSubnetIPv4    = errors.New("only IPv4 subnets are supported")
-	errSubnetSize    = errors.New("only IPv4 /24 subnets are supported")
 	errInvalidIP     = errors.New("enter a valid IPv4 address")
 	errInvalidPort   = errors.New("enter a port between 1 and 65535")
 	errInvalidScheme = errors.New("choose HTTP, HTTPS or SSH")
@@ -166,19 +152,25 @@ type customPort struct {
 	Port   uint16
 }
 
-// hostState is the per-address state shown in the IP map.
+// hostState is the per-address state shown in the IP map. The states are
+// distinct so a local execution error can never be mistaken for an offline
+// device and a pending request is never reported as a completed result.
 type hostState int
 
 const (
 	stateUnscanned hostState = iota
+	stateInProgress
 	stateResponding
 	stateLost
 	stateNoResponse
 	stateSuspect
+	stateError
 )
 
 func (s hostState) String() string {
 	switch s {
+	case stateInProgress:
+		return "Scanning"
 	case stateResponding:
 		return "Responding"
 	case stateLost:
@@ -187,12 +179,36 @@ func (s hostState) String() string {
 		return "No response"
 	case stateSuspect:
 		return "Suspect"
+	case stateError:
+		return "Local error"
 	default:
 		return "Not scanned"
 	}
 }
 
 // stateColor returns the COLORREF (0x00BBGGRR) of a cell.
+// statePriority ranks states for aggregation. Losing a device outranks a
+// healthy neighbour in the same aggregated pixel.
+func statePriority(s hostState) int {
+	switch s {
+	case stateLost:
+		return 7
+	case stateSuspect:
+		return 6
+	case stateError:
+		return 5
+	case stateResponding:
+		return 4
+	case stateInProgress:
+		return 3
+	case stateNoResponse:
+		return 2
+	case stateUnscanned:
+		return 1
+	}
+	return 0
+}
+
 func stateColor(s hostState) uintptr {
 	switch s {
 	case stateResponding:
@@ -203,29 +219,48 @@ func stateColor(s hostState) uintptr {
 		return 0x00606060 // dark grey
 	case stateSuspect:
 		return 0x000099DD // orange
+	case stateInProgress:
+		return 0x00C08030 // blue
+	case stateError:
+		return 0x00A030B0 // purple
 	default:
 		return 0x00AAAAAA // light grey
 	}
 }
 
-// hostRecord is the monitoring state of one address.
+// hostStateColors is the palette in state order, used for brush caching and for
+// the minimap bitmap.
+var hostStateColors = [...]uintptr{
+	stateUnscanned:  stateColor(stateUnscanned),
+	stateInProgress: stateColor(stateInProgress),
+	stateResponding: stateColor(stateResponding),
+	stateLost:       stateColor(stateLost),
+	stateNoResponse: stateColor(stateNoResponse),
+	stateSuspect:    stateColor(stateSuspect),
+	stateError:      stateColor(stateError),
+}
+
+// hostRecord is the monitoring state of one address. pending is set while a
+// request for the address is in flight so it can be displayed as "Scanning".
 type hostRecord struct {
 	state    hostState
 	rttMS    uint32
 	seen     bool
 	promoted bool
-	misses   int
+	misses   uint8
+	pending  bool
 }
 
 // observe applies one probe result.
 //
-// discovery distinguishes a result from the 15 s full sweep from a 1 s active
-// probe of an already promoted host. A discovery reply promotes the host and
-// clears its miss counter. A promoted host that misses demotionMisses
+// discovery distinguishes a result from the periodic full sweep from a 1 s
+// active probe of an already promoted host. A discovery reply promotes the host
+// and clears its miss counter. A promoted host that misses demotionMisses
 // consecutive discovery sweeps is demoted, so it is no longer polled actively
 // until a sweep finds it again. Active misses only change the displayed state: a
 // single lost echo on a busy link is not evidence that a host has gone away.
 func (h *hostRecord) observe(discovery, responded bool, rttMS uint32) {
+	h.pending = false
 	if responded {
 		h.seen = true
 		h.rttMS = rttMS
@@ -238,7 +273,7 @@ func (h *hostRecord) observe(discovery, responded bool, rttMS uint32) {
 	}
 	if discovery && h.promoted {
 		h.misses++
-		if h.misses >= demotionMisses {
+		if int(h.misses) >= demotionMisses {
 			h.promoted = false
 			h.misses = 0
 			h.state = stateLost
@@ -255,11 +290,32 @@ func (h *hostRecord) observe(discovery, responded bool, rttMS uint32) {
 	}
 }
 
+// observeError records a local execution error. It deliberately leaves the
+// promotion flag and the demotion counter alone, so an ICMP handle failure is
+// never reported as a device failure.
+func (h *hostRecord) observeError() {
+	h.pending = false
+	// A local execution error says nothing about a promoted device: keep its
+	// last confirmed state so a broken probe path cannot look like an outage.
+	if h.promoted {
+		return
+	}
+	h.state = stateError
+}
+
+// markPending shows an in-flight request without claiming a result.
+func (h *hostRecord) markPending() {
+	if h.state == stateUnscanned || h.state == stateNoResponse {
+		h.pending = true
+		h.state = stateInProgress
+	}
+}
+
 // targets returns the addresses a round must probe: every usable host for a
 // discovery sweep, only promoted hosts for an active round.
 func targets(discovery bool, states []hostRecord) []int {
-	ids := make([]int, 0, hostLast)
-	for i := hostFirst; i <= hostLast; i++ {
+	ids := make([]int, 0, len(states)-1)
+	for i := 1; i < len(states); i++ {
 		if discovery || states[i].promoted {
 			ids = append(ids, i)
 		}
@@ -267,32 +323,10 @@ func targets(discovery bool, states []hostRecord) []int {
 	return ids
 }
 
-// parseSubnet validates a CIDR string and returns the network address plus its
-// canonical form, which is used to detect subnet changes between scans.
-func parseSubnet(s string) (base [4]byte, canonical string, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return base, "", errSubnetSyntax
-	}
-	_, network, perr := net.ParseCIDR(s)
-	if perr != nil {
-		return base, "", errSubnetSyntax
-	}
-	ip4 := network.IP.To4()
-	if ip4 == nil {
-		return base, "", errSubnetIPv4
-	}
-	ones, bits := network.Mask.Size()
-	if bits != 32 || ones != 24 {
-		return base, "", errSubnetSize
-	}
-	copy(base[:], ip4)
-	return base, network.String(), nil
-}
-
-// hostAddr returns the address of the i-th usable host in base/24.
+// hostAddr returns the address of the i-th usable host in a /24 base. It is
+// kept for the /24 helpers and tests; netSpec.addr is the general form.
 func hostAddr(base [4]byte, i int) [4]byte {
-	return [4]byte{base[0], base[1], base[2], byte(i)}
+	return uint32ToIP(ipToUint32(base) + uint32(i))
 }
 
 // validateIPv4 returns the canonical dotted-quad form of a unicast IPv4
@@ -318,16 +352,21 @@ func validateIPv4(s string) (string, error) {
 	return ip4.String(), nil
 }
 
-// hostAddress returns the validated address of host i inside a /24 subnet.
+// hostAddress returns the validated address of host i inside the given subnet.
 func hostAddress(subnet string, i int) (string, error) {
-	base, _, err := parseSubnet(subnet)
+	spec, err := parseSpec(subnet)
 	if err != nil {
 		return "", err
 	}
-	if i < hostFirst || i > hostLast {
+	if i < 1 || i > spec.usable {
 		return "", errInvalidIP
 	}
-	return validateIPv4(net.IPv4(base[0], base[1], base[2], byte(i)).String())
+	return validateIPv4(formatIPv4(spec.addr(i)))
+}
+
+func formatIPv4(a [4]byte) string {
+	return strconv.Itoa(int(a[0])) + "." + strconv.Itoa(int(a[1])) + "." +
+		strconv.Itoa(int(a[2])) + "." + strconv.Itoa(int(a[3]))
 }
 
 // parsePort accepts a decimal port in the range 1-65535.
@@ -446,36 +485,14 @@ func windowTitle() string {
 	return fmt.Sprintf("%s — Version %d", appName, appVersion)
 }
 
-// cellSlot returns the top-left corner of the grid slot holding host i.
-func cellSlot(i int) (x, y int) {
-	k := i - hostFirst
-	return gridX + (k%gridCols)*cellWidth, gridY + (k/gridCols)*cellHeight
-}
-
-// hostAt maps a client-area point to a host number. Gaps between cells and
-// unused slots count as misses.
-func hostAt(x, y int) (int, bool) {
-	dx, dy := x-gridX, y-gridY
-	if dx < 0 || dy < 0 {
-		return 0, false
+// formatStatus builds the hover status for one host. The full address is shown,
+// which matters on subnets larger than /24 where several hosts share a last
+// octet.
+func formatStatus(canonical, addr string, rec hostRecord) string {
+	if canonical == "" {
+		canonical = "(no subnet)"
 	}
-	col, row := dx/cellWidth, dy/cellHeight
-	if col >= gridCols || row >= gridRows {
-		return 0, false
-	}
-	i := hostFirst + row*gridCols + col
-	if i > hostLast {
-		return 0, false
-	}
-	return i, true
-}
-
-// formatStatus builds the status line for one host.
-func formatStatus(subnet string, i int, rec hostRecord) string {
-	if subnet == "" {
-		subnet = "(no subnet)"
-	}
-	s := fmt.Sprintf("%s | Host .%d | %s", subnet, i, rec.state)
+	s := canonical + " | " + addr + " | " + rec.state.String()
 	if rec.state == stateResponding {
 		s += fmt.Sprintf(" | %d ms", rec.rttMS)
 	}
