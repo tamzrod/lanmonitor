@@ -386,13 +386,6 @@ func priorityState(p uint8) hostState {
 	return stateUnscanned
 }
 
-func dibColor(c uintptr) uint32 {
-	r := uint32(c & 0xff)
-	g := uint32((c >> 8) & 0xff)
-	b := uint32((c >> 16) & 0xff)
-	return 0xFF000000 | r<<16 | g<<8 | b
-}
-
 // drawAggregate renders cells smaller than one pixel by aggregating them into
 // one bitmap pixel. The bitmap is rebuilt at most five times per second.
 func drawAggregate(dc uintptr, clip rect) {
@@ -532,23 +525,11 @@ func drawMinimap(dc uintptr) {
 	}
 	if minimapDirty || mmGeom != mm || time.Since(mmBuilt) > 300*time.Millisecond {
 		mmStates = subnet.Model().MinimapStates(view.spec, mm)
-		px := mmDIB.pixels()
-		for i := range px {
-			px[i] = 0xFFFFFFFF
+		if !fillMinimapPixels(mmDIB.pixels(), mm, mmStates) {
+			diagf("minimap: fill refused %dx%d bitmap for %dx%d blocks", mm.W, mm.H, mm.Cols, mm.Rows)
+			return
 		}
-		for mr := 0; mr < mm.Rows; mr++ {
-			for mc := 0; mc < mm.Cols; mc++ {
-				st := mmStates[mr*mm.Cols+mc]
-				x, y, w, h := mm.pixelRect(mc, mr)
-				c := dibColor(stateColor(st))
-				for yy := y; yy < y+h; yy++ {
-					rowOff := yy * mm.W
-					for xx := x; xx < x+w; xx++ {
-						px[rowOff+xx] = c
-					}
-				}
-			}
-		}
+		diagf("minimap: filled %dx%d at %d,%d for %s", mm.W, mm.H, mm.X, mm.Y, view.spec.canonical())
 		mmBuilt = time.Now()
 		minimapDirty = false
 		mmGeom = mm

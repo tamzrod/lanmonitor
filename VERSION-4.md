@@ -37,7 +37,7 @@ Stages were implemented and verified in the requested order.
 | Separate scan and monitoring behaviour | Independent scan and monitor lines, terminal-result counters, cancellation that keeps results |
 | Integration, regression, performance testing | see sections 3 and 4 |
 | Documentation and learning notebook | `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`, `ADAPTIVE.md`, `BUILD.md`, this report |
-| V4 candidate build | `lanmonitor-v4.exe`, 2,515,968 bytes |
+| V4 candidate build | `lanmonitor-v4.exe`, 2,520,576 bytes, SHA256 `b50f3b86…520d4d` |
 
 ## 3. Automated tests and checks
 
@@ -45,8 +45,8 @@ Run on the development host (Linux, Go 1.24). Commands are exactly as run.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Host tests | `go test ./...` | pass, 135 tests and subtests, 10.3 s |
-| Race detector | `go test -race ./...` | pass, 13.7 s |
+| Host tests | `go test ./...` | pass, 140 tests and subtests, 10.3 s |
+| Race detector | `go test -race ./...` | pass, 13.8 s |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
 | Windows test compile | `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` | pass |
@@ -80,9 +80,9 @@ this environment.
 
 | Measurement | V3 | V4 |
 | --- | --- | --- |
-| Portable executable | 2,379,264 bytes | 2,515,968 bytes (+5.7 %) |
+| Portable executable | 2,379,264 bytes | 2,520,576 bytes (+5.9 %) |
 | Build flags | `-trimpath -ldflags="-s -w -H windowsgui"` | same |
-| SHA256 | `2524a2cb…46271b` | `23808715…0ca63d` (rebuilds are not bit-identical across toolchains) |
+| SHA256 | `2524a2cb…46271b` | `b50f3b86…520d4d` (two builds of this source were identical) |
 | Simulated `/16` sweep | not supported | 54.6 ms, 8.8 MB allocated, 5,226 allocations, 512 workers, unlimited rate |
 | Rate limiter | n/a | 254 probes at 100 req/s took ≥ 2.0 s |
 | `/16` at default 250 req/s | n/a | ≈ 262 s (arithmetic, dispatch-bound) |
@@ -282,11 +282,103 @@ Candidate after this correction: `lanmonitor-v4.exe`, 2,515,968 bytes, SHA256
 detector, the Windows test compile, the cross-build and PE verification pass. A
 Windows field test of Enter on every prefix is still required.
 
-## 10. Status
+## 10. Enter crash after `5d57051` (minimap out of bounds)
+
+The fourth Windows field test reported that changing the CIDR by hand and
+pressing Enter made the application disappear at once. The Enter fix from
+`5d57051` was the obvious suspect. It was not the cause.
+
+**The Enter path is sound.** The edit subclass uses `syscall.NewCallback`, whose
+`(hwnd, msg, wParam, lParam uintptr) uintptr` signature matches the uintptr-based
+`call` helper used everywhere else, and the callback word is a package-level
+variable, so it stays live for the life of the process. The previous procedure is
+stored before any message can reach the subclass. The crash report, once the
+build was run on a display, was a Go panic in painting, not a bad call.
+
+**Reproduction.** The shipped GUI build was run under Wine 10 on a synthetic X
+display (Xvfb plus openbox). Typing `10.0.0.0/16` into the edit field and pressing
+Enter produced:
+
+```
+panic: runtime error: index out of range [70142] with length 28224
+drawMinimap -> drawScene -> paintWindow -> windowProc
+```
+
+**Root cause.** `drawMinimap` fills the minimap's own `W x H` DIB. The fill loop
+took its rectangle from `pixelRect`, which returns *client* coordinates: the
+minimap origin `(mm.X, mm.Y)` plus the block offset. Indexing the bitmap buffer
+with `(mm.Y+mr)*mm.W + mm.X+mc` therefore wrote far past the end of a buffer that
+is only `mm.W*mm.H` words, and the first write panicked. Commit `5d57051` made
+subnets larger than a `/24` reachable from the edit field; a `/24` hides the
+minimap, so until then the branch had never run on a window that had one. Any
+subnet from `/16` to `/19` in a normal-sized window would have crashed the moment
+it was applied, by Enter, by the dropdown or by any later code path.
+
+**Why the tests missed it.** The fill loop lived inside a Windows-only function,
+so `go test` on Linux could not reach it, and the Windows-only minimap test
+covered the DIB plumbing rather than the fill geometry. The cross-platform
+geometry tests checked only that a *client* rectangle stays inside the canvas.
+
+**Fix.**
+
+* `pixelRectLocal` returns the minimap tile rectangle in bitmap coordinates,
+  clamped to the bitmap, and `pixelRect` adds the origin for hit tests and the
+  border.
+* The fill moved into the cross-platform `fillMinimapPixels`, which whites the
+  bitmap, rejects a buffer whose length does not match `W*H`, and refuses
+  rectangles it cannot clamp. `dibColor` moved next to it for the same reason.
+* `drawMinimap` calls that function; if it ever refuses, the overlay is not
+  painted instead of the process ending.
+
+**Regression evidence.** `TestFillMinimapPixelsStaysInsideTheBitmap` seeds a
+`/16` with an offline host, fills the real minimap bitmap and asserts that the
+offline pixel is inside it and that every tile covers the bitmap exactly once.
+Restoring the client-coordinate indexing by hand makes it fail with the field
+signature, `index out of range [70142] with length 28224`; the fix was restored
+and the test passed. `TestMinimapBitmapTilesCoverTheBitmap` (tile coverage for
+every supported size), `TestFillMinimapPixelsRejectsBadBuffers` (a short, a long
+and a nil buffer are refused) and `TestSubnetChangeRendersEveryPrefix` (applying
+each prefix paints a complete scene, fits the network and builds a valid minimap)
+were added with it.
+
+**Rejected text.** A rejected entry stays in the edit field so it can be
+corrected in place; the status line carries the parse error, and the committed
+network, its colours, the camera, the counters and the minimap are unchanged,
+because **Scan** and the context menu use the committed subnet, not the box.
+
+**Diagnostic tracing.** `LANMONITOR_DIAG=1` now writes a stderr trace of the
+Enter key, the posted submit message, the typed and resolved text, the commit
+result, the subnet change with grid and usable count, the fit, and the minimap
+fill. A windowed executable has no console, but `lanmonitor-v4.exe 2> diag.txt`
+gives it a real handle. The trace costs 4,608 bytes in the release build
+(+0.18 %); `BUILD.md` documents it together with an unoptimised diagnostic build.
+
+**Wine acceptance run.** Enter applied `/16`, `/23` and `/24`, invalid text was
+rejected with the network kept, a `/16` sweep showed interlaced progress and was
+stopped without losing its counters, a subnet change mid-sweep cleared the map
+and cancelled the sweep, a resize during a sweep rescaled canvas and minimap, and
+minimise/restore, F11 and the minimum window size all behaved. No panic occurred.
+Wine has no working ICMP here (every probe is a local error), so this run says
+nothing about responding devices, promotion or demotion; a real Windows field test
+of Enter on every prefix is still required.
+
+**Candidate.** `lanmonitor-v4.exe`, 2,520,576 bytes (2.40 MiB), SHA256
+`b50f3b867e66822a984e492149a8c79c714cb4b64b116d69ffae3ad645520d4d`. The size and
+checksum references in sections 8 and 9 describe the builds made before this
+correction. 140 host tests pass in 10.3 s, the race detector passes in 13.8 s, the
+Windows test compile, `gofmt`, host and Windows `go vet`, the cross-build and the
+PE/icon verification pass, and two builds of the same source produce the same
+checksum.
+
+Nothing in the ping engine, discovery order, scheduling, monitoring cadence,
+promotion/demotion or cancellation was modified.
+
+## 11. Status
 
 **AWAITING_HUMAN_APPROVAL**
 
-* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,515,968 bytes.
+* Candidate: `lanmonitor-v4.exe`, built from branch `v4`, 2,520,576 bytes,
+  SHA256 `b50f3b867e66822a984e492149a8c79c714cb4b64b116d69ffae3ad645520d4d`.
 * Not merged into `main`, no tag, no GitHub release, no `SHA256SUMS.txt`
   publication, no self-approval.
 * Version 3 remains the published release and is unchanged.

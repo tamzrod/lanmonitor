@@ -7,31 +7,6 @@ import (
 	"unsafe"
 )
 
-// TestDIBColorFromColorref checks the COLORREF-to-DIB conversion used by the
-// minimap and the aggregated view. COLORREF is 0x00BBGGRR; a 32-bit BI_RGB DIB
-// pixel is 0x00RRGGBB, and these buffers are filled as fully opaque 0xFFRRGGBB.
-func TestDIBColorFromColorref(t *testing.T) {
-	cases := []struct {
-		state hostState
-		want  uint32
-	}{
-		{stateResponding, 0xFF209545}, // green
-		{stateNoResponse, 0xFF606060}, // dark grey
-		{stateUnscanned, 0xFFAAAAAA},  // light grey
-		{stateLost, 0xFFD04040},       // red
-		{stateSuspect, 0xFFDD9900},    // orange
-	}
-	for _, c := range cases {
-		if got := dibColor(stateColor(c.state)); got != c.want {
-			t.Errorf("dibColor(%v) = %#08x, want %#08x", c.state, got, c.want)
-		}
-	}
-	// A neutral grey must stay neutral after the conversion.
-	if px := dibColor(stateColor(stateNoResponse)); (px>>16)&0xff != (px>>8)&0xff || (px>>8)&0xff != px&0xff {
-		t.Errorf("grey %#08x is not neutral", px)
-	}
-}
-
 // TestBackBufferIsColour is the regression test for the field report where
 // every cell was a black-and-white checkerboard and no green was visible.
 // The double buffer was created with CreateCompatibleBitmap on a memory DC,

@@ -359,6 +359,31 @@ in [VERSION-4.md](VERSION-4.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
   permutation for `/16`..`/24`. `invalidateRow` now derives its strip from
   `worldToDevice` instead of a raw row offset. No change to parsing, probing,
   scheduling, monitoring or cancellation. Automated checks repeated in full.
+* **Enter crash after `5d57051`.** The second Windows field test reported that
+  typing a CIDR and pressing Enter closed the application, which pointed at the
+  new ComboBox edit subclass. The callback was reviewed first: it is created
+  with `syscall.NewCallback`, its `(hwnd, msg, wParam, lParam uintptr) uintptr`
+  signature matches the uintptr-based `call` helper, the callback word is a
+  package-level variable so it stays live for the process lifetime, and the
+  previous procedure is stored before any message can arrive, so the subclass is
+  sound. Running the shipped GUI build under Wine 10 on Linux reproduced the
+  exit at once: `panic: runtime error: index out of range [70142] with length
+  28224` in `drawMinimap`, called from `paintWindow` through the window
+  procedure. Root cause: the minimap fill indexed its own `W x H` DIB with the
+  client coordinates returned by `pixelRect` (minimap origin plus block offset)
+  instead of bitmap-local coordinates, so `px[(Y+mr)*W + X+mc]` wrote past the
+  end of the buffer on the first paint of any subnet that shows a minimap. A
+  `/24` hides the minimap, so the bug had been unreachable until Enter could
+  apply a `/16`. Fix: `pixelRectLocal` returns clamped bitmap coordinates,
+  `pixelRect` adds the origin for hit tests, and the fill moved into the
+  cross-platform `fillMinimapPixels`, which refuses mismatched buffers and is
+  covered by `TestFillMinimapPixelsStaysInsideTheBitmap`,
+  `TestMinimapBitmapTilesCoverTheBitmap` and `TestSubnetChangeRendersEveryPrefix`.
+  Re-introducing the client-coordinate indexing makes the first test panic with
+  the exact field signature. `LANMONITOR_DIAG=1` now traces the Enter, submit,
+  commit, subnet-change, fit and minimap paths to stderr. No change to parsing,
+  probing, discovery order, scheduling, monitoring cadence, promotion/demotion
+  or cancellation.
 * **Manual CIDR entry after `8b7bc34`.** The Windows field test reported that a
   CIDR typed into the editable ComboBox did not apply on Enter. A `CBS_DROPDOWN`
   ComboBox passes keys to its child edit control, so the main window never saw

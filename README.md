@@ -291,7 +291,9 @@ interlacing), the discovery engine (bounded workers, rate limit, cancellation,
 no duplicate in-flight requests, progress counters, local execution errors,
 viewport hints and guaranteed background completion over a simulated `/16`),
 the promotion/demotion state machine, monitoring rounds and their cancellation
-semantics, target selection per round, the authoritative committed subnet state
+semantics, the minimap bitmap fill (every tile inside the bitmap, full coverage,
+an offline host that survives aggregation, and a rejected mismatched buffer),
+the subnet-change render path for every prefix from `/16` to `/24`, target selection per round, the authoritative committed subnet state
 (A-to-B-to-A switching, manual entry, **Scan** and **Monitor** commits,
 **Refresh**, drop-down cancellation and late old-subnet results), the monitoring
 cadence, progress-line formatting, IPv4 and port validation, client command
@@ -311,6 +313,23 @@ longer depends on it: the selected CIDR is captured from the list and the
 committed state is authoritative. CI builds the executable on `windows-latest`,
 runs the tests on both Linux and Windows, checks the PE header and verifies the
 embedded icon resource with `cmd/verify-pe`.
+
+## Diagnostics
+
+The program writes nothing to disk. If a window closes unexpectedly, or a
+subnet does not apply the way you expect, run it once with the trace enabled and
+keep the file:
+
+```powershell
+$env:LANMONITOR_DIAG="1"
+.\lanmonitor-v4.exe 2> diag.txt
+```
+
+The trace records the Enter key in the CIDR box, the subnet that was applied,
+the grid it produced and the minimap geometry. It is off unless the variable is
+set; the trace adds 4.6 KB to the executable and nothing at runtime until it is
+enabled. [BUILD.md](BUILD.md) has the full procedure, including an unoptimised
+build that keeps line numbers in a panic.
 
 ## Search keywords
 

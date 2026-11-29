@@ -132,8 +132,11 @@ func syncPendingSubnet() commitResult {
 // never starts a scan or monitoring. Invalid or unsupported text leaves the
 // committed network, its map and the camera untouched.
 func submitTypedSubnet() {
-	subnet.SetText(resolveSubnetInput(controlText(subnetCombo), networkList))
+	text := controlText(subnetCombo)
+	subnet.SetText(resolveSubnetInput(text, networkList))
+	diagf("cidr submit: typed %q resolved %q", text, subnet.Text())
 	r := subnet.CommitPending()
+	diagf("cidr submit: commit canonical=%q changed=%v err=%v", r.Canonical, r.Changed, r.Err)
 	applyCommit(r)
 	if r.Err != nil {
 		setStatus(r.Err.Error())
@@ -165,6 +168,7 @@ func applyCommit(r commitResult) {
 // to the new map and invalidates their completions. The host map was already
 // cleared by the model.
 func applySubnetChange(spec netSpec) {
+	diagf("subnet change: %s grid=%dx%d usable=%d", spec.canonical(), spec.cols, spec.rows, spec.usable)
 	cancelScan()
 	cancelMonitorRound()
 	scanQueued = false

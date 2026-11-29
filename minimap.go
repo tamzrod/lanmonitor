@@ -35,19 +35,65 @@ func (m minimap) block(spec netSpec, mc, mr int) (c0, r0, c1, r1 int) {
 	return
 }
 
-// pixelRect returns the device rectangle of minimap pixel (mc, mr).
-func (m minimap) pixelRect(mc, mr int) (x, y, w, h int) {
-	x0 := m.X + mc*m.W/m.Cols
-	x1 := m.X + (mc+1)*m.W/m.Cols
-	y0 := m.Y + mr*m.H/m.Rows
-	y1 := m.Y + (mr+1)*m.H/m.Rows
+// pixelRectLocal returns the rectangle of minimap pixel (mc, mr) inside the
+// minimap's own bitmap, whose top-left corner is the origin. The renderer
+// indexes that bitmap with these coordinates, so they are clamped to its size.
+func (m minimap) pixelRectLocal(mc, mr int) (x, y, w, h int) {
+	x0 := mc * m.W / m.Cols
+	x1 := (mc + 1) * m.W / m.Cols
+	y0 := mr * m.H / m.Rows
+	y1 := (mr + 1) * m.H / m.Rows
 	if x1 <= x0 {
 		x1 = x0 + 1
 	}
 	if y1 <= y0 {
 		y1 = y0 + 1
 	}
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 > m.W {
+		x1 = m.W
+	}
+	if y1 > m.H {
+		y1 = m.H
+	}
 	return x0, y0, x1 - x0, y1 - y0
+}
+
+// pixelRect returns the client rectangle of minimap pixel (mc, mr).
+func (m minimap) pixelRect(mc, mr int) (x, y, w, h int) {
+	x, y, w, h = m.pixelRectLocal(mc, mr)
+	return x + m.X, y + m.Y, w, h
+}
+
+// fillMinimapPixels paints the aggregated states into the minimap's own
+// device-sized pixel buffer, one BGRA word per pixel with the top-left corner
+// at index 0. It reports false when the geometry and the buffers disagree, so a
+// stale size can never write outside the bitmap.
+func fillMinimapPixels(px []uint32, m minimap, states []hostState) bool {
+	if m.empty() || len(px) < m.W*m.H || len(states) < m.Cols*m.Rows {
+		return false
+	}
+	for i := 0; i < m.W*m.H; i++ {
+		px[i] = 0xFFFFFFFF
+	}
+	for mr := 0; mr < m.Rows; mr++ {
+		for mc := 0; mc < m.Cols; mc++ {
+			x, y, w, h := m.pixelRectLocal(mc, mr)
+			c := dibColor(stateColor(states[mr*m.Cols+mc]))
+			for yy := y; yy < y+h; yy++ {
+				rowOff := yy * m.W
+				for xx := x; xx < x+w; xx++ {
+					px[rowOff+xx] = c
+				}
+			}
+		}
+	}
+	return true
 }
 
 // contains reports whether a client point is inside the minimap.

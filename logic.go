@@ -209,6 +209,14 @@ func statePriority(s hostState) int {
 	return 0
 }
 
+// dibColor converts a COLORREF into the BGRA word a 32-bit DIB section expects.
+func dibColor(c uintptr) uint32 {
+	r := uint32(c & 0xff)
+	g := uint32((c >> 8) & 0xff)
+	b := uint32((c >> 16) & 0xff)
+	return 0xFF000000 | r<<16 | g<<8 | b
+}
+
 func stateColor(s hostState) uintptr {
 	switch s {
 	case stateResponding:

@@ -125,6 +125,60 @@ sha256sum lanmonitor-v4.exe > SHA256SUMS.txt
 
 On Windows, use `Get-FileHash .\lanmonitor-v4.exe -Algorithm SHA256`.
 
+## Diagnostic build and trace
+
+The shipped GUI build can trace itself; nothing is written unless the
+environment variable is set, and the trace goes to stderr, so redirect it to a
+file. A windowed executable has no console of its own, but the redirection gives
+it a valid handle:
+
+```powershell
+$env:LANMONITOR_DIAG="1"
+.\lanmonitor-v4.exe 2> diag.txt
+```
+
+The trace covers the paths a field report needs: the Enter key in the CIDR edit
+field, the posted submit message, the typed and resolved text, the commit result,
+the subnet change with its grid and usable count, the fit, and the minimap fill
+with its geometry. Entries look like this:
+
+```
+cidr edit: Enter, list dropped=false
+cidr submit: typed "10.0.0.0/16" resolved "10.0.0.0/16"
+cidr submit: commit canonical="10.0.0.0/16" changed=true err=<nil>
+subnet change: 10.0.0.0/16 grid=256x256 usable=65534
+fit: zoom=0.0650 origin=(-2230.39,0.00) area=756x466
+minimap: filled 168x168 at 590,414 for 10.0.0.0/16
+```
+
+For a trace that also keeps line information in a panic, build with inlining and
+optimisation off. That build is much larger and is only for diagnosis:
+
+```sh
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+  -gcflags="all=-N -l" -ldflags="-H=windowsgui" -o lanmonitor-v4-diag.exe .
+```
+
+## Reproducing a GUI defect without Windows
+
+A windowed Windows build of this program runs under Wine with a synthetic X
+display, which is how the Enter crash after `5d57051` was turned into a stack
+trace:
+
+```sh
+Xvfb :99 -screen 0 1400x900x24 &
+DISPLAY=:99 openbox &
+WINEPREFIX=$HOME/.wineprefix DISPLAY=:99 LANMONITOR_DIAG=1 \
+  wine64 lanmonitor-v4.exe 2> diag.txt
+xdotool search --name "LAN Monitor" | head -1   # window id for input and shots
+```
+
+This is a development aid, not acceptance. Wine cannot answer ICMP here (every
+probe becomes a local error), DPI changes cannot be exercised, and Wine is not
+Windows. It does prove that the window, the canvas, the minimap, the input path
+and the window procedure survive a real message loop, and it reproduces crashes
+with a Go stack trace.
+
 ## Local acceptance checklist (v4)
 
 Run these on a real Windows machine on a network you are allowed to probe, with a
@@ -174,7 +228,9 @@ Network selector
 - Type a CIDR in the edit field and press **Enter**: the subnet changes
   immediately, the grid and address counter update, the old colours clear, and
   the whole new subnet fits the canvas. Pressing Enter starts no scan and no
-  monitoring. Repeat for every prefix from `/16` to `/24`.
+  monitoring. Repeat for every prefix from `/16` to `/24`, and confirm the
+  application keeps running once the minimap appears (`/16` to `/19` in a normal
+  window). This is the regression from `5d57051`: see the correction record.
 - Type a host address such as `10.0.7.77/22` and press **Enter**: the field
   normalises to `10.0.4.0/22`.
 - Type an invalid or unsupported CIDR (`10.0.0.1/15`, `10.0.0.1/25`, `10.0.0/24`)
@@ -302,18 +358,19 @@ Display
 
 ## Verification performed for v4
 
-The v4 candidate was verified with automated checks only, on a Linux build host
-(Go 1.24, 4 vCPU). No Windows runtime or GUI acceptance was performed.
+The v4 candidate was verified with automated checks on a Linux build host
+(Go 1.24, 4 vCPU) plus a Wine 10 GUI reproduction of the field reports. Wine is
+not Windows: real Windows GUI and DPI acceptance is still outstanding.
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Formatting | `gofmt -l *.go` | no output |
 | Host vet | `go vet ./...` | pass |
 | Windows vet | `GOOS=windows GOARCH=amd64 go vet ./...` | pass |
-| Host tests | `go test ./...` | pass, 135 tests and subtests, 10.3 s |
-| Race detector | `go test -race ./...` | pass, 13.7 s |
+| Host tests | `go test ./...` | pass, 140 tests and subtests, 10.3 s |
+| Race detector | `go test -race ./...` | pass, 13.8 s |
 | Windows test compile | `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` | pass |
-| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,515,968 bytes |
+| Windows build | `GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H windowsgui" -o lanmonitor-v4.exe .` | pass, 2,520,576 bytes |
 | V3 baseline build | same command from `main` at `de488aa` | pass, 2,379,264 bytes |
 | Simulated `/16` benchmark | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` | 54.6 ms, 8.8 MB, 5,226 allocations |
 
@@ -346,6 +403,24 @@ The V4 test additions cover:
   that matches the canvas, and a viewport frame computed from the visible cells.
 * `abi_windows_test.go` — Win32 struct sizes used by the new window, DPI and DIB
   calls (compiled and run by the Windows CI job).
+* `minimap_render_test.go` — every minimap tile stays inside the bitmap in its
+  own coordinate space, the tiles cover the bitmap without gaps or overlap, a
+  `/16` fill of the largest minimap writes every word, an offline host survives
+  aggregation, and a mismatched or missing buffer is refused instead of written.
+  The first two fail with the field panic (`index out of range [70142] with
+  length 28224`) if the fill is given client coordinates again.
+* `subnet_change_test.go` — applying a subnet the way the edit box does, for
+  every prefix from `/16` to `/24`, leaves a grid that paints, a camera that fits
+  the whole network and a minimap that is inside its own buffer.
+
+Runtime reproduction under Wine 10 (see *Reproducing a GUI defect without
+Windows* above): the shipped GUI build applied `/16`, `/23` and `/24` from the
+edit box with Enter, rejected invalid text while keeping the network, swept a
+`/16` with visible interlaced progress, stopped a sweep without losing counters,
+changed subnet mid-sweep, resized during a sweep, was minimised and restored,
+toggled F11, and refused to shrink below its minimum track size, without a
+crash. ICMP is unavailable there, so every probe is a local error and nothing is
+promoted: probing, promotion and demotion were not exercised by that run.
 
 `cmd/verify-pe` and the asset checks are unchanged and still run as before.
 

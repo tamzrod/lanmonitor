@@ -151,12 +151,12 @@ of a real network.
 
 | Measurement | Value | How |
 | --- | --- | --- |
-| Portable executable, V4 | 2,515,968 bytes (2.39 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
+| Portable executable, V4 | 2,520,576 bytes (2.40 MiB) | `GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui"` |
 | Portable executable, V3 | 2,379,264 bytes (2.27 MiB) | same flags, `main` at `de488aa` |
-| Executable growth | +136,704 bytes (+5.7 %) | comparison of the two builds |
+| Executable growth | +141,312 bytes (+5.9 %) | comparison of the two builds |
 | V4 SHA256 | see [VERSION-4.md](VERSION-4.md); rebuilds are not bit-identical across toolchains | `sha256sum` |
-| Host test suite | 135 tests and subtests pass in 10.3 s | `go test ./...` |
-| Race detector | pass, 13.7 s | `go test -race ./...` |
+| Host test suite | 140 tests and subtests pass in 10.3 s | `go test ./...` |
+| Race detector | pass, 13.8 s | `go test -race ./...` |
 | Simulated `/16` sweep, unlimited rate, 512 workers, 50 ms simulated RTT | 54.6 ms, 8.8 MB allocated, 5,226 allocations | `go test -run XXX -bench BenchmarkSimulatedScan16 -benchtime=1x -benchmem .` |
 | Request-rate limiter | 254 probes at 100 req/s took at least 2.0 s | `TestScanRateIsBounded` |
 | `/16` at the default 250 req/s | about 262 s, dispatch-bound (65,534 / 250) | arithmetic, not measured end to end |
@@ -235,6 +235,21 @@ Notes collected while building V4, in the order they mattered.
    change, not an action. The handler commits, rebuilds the grid, clears the old
    results and fits the canvas, then leaves the scan button to the user. That
    mirrors the rule that the program never scans on startup.
+15. **A bitmap has its own coordinate space.** The minimap is a `W x H` DIB
+   blitted at `(X, Y)`. Its tiles must be computed in bitmap coordinates
+   (`pixelRectLocal`, origin 0,0, clamped to the bitmap) before filling;
+   `pixelRect` adds `(X, Y)` only for hit tests and the border. Indexing the
+   buffer with client coordinates wrote `(Y+mr)*W + X+mc` and panicked on the
+   first paint of any subnet that shows a minimap - the crash that looked like
+   an Enter regression after `5d57051`. Because the fill loop lived in a
+   Windows-only function, no host test could reach it; it is now the
+   cross-platform `fillMinimapPixels`, so the geometry is tested off Windows.
+16. **Blame the newest code last, but a UI gesture is not a code path.** The
+   field report named Enter; the panic was in the paint that Enter made
+   reachable. Reproducing the shipped GUI build on a synthetic display (Wine 10
+   plus Xvfb) turned a vague "closes immediately" into a stack trace in
+   minutes, and `LANMONITOR_DIAG=1` now leaves the same trace behind on a real
+   Windows machine.
 
 ## Known limitations
 
@@ -248,5 +263,8 @@ Notes collected while building V4, in the order they mattered.
 * Minimap aggregation is per pixel: a single offline host inside a block is
   preserved, but two different non-healthy states in one pixel collapse to the
   higher-priority one.
+* The minimap bitmap is refreshed at most every 300 ms, and on demand when the
+  subnet, the geometry or the viewport changes. It is a full `W x H` rewrite,
+  not an incremental one; the cost is bounded by 168x168 words for a `/16`.
 * Unicode is not used for anything but the existing UI text; host labels are
   numeric.

@@ -78,6 +78,7 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 		restoreAfterDrop()
 		return 0
 	case wmComboSubmit:
+		diagf("cidr submit: message received")
 		submitTypedSubnet()
 		return 0
 	}
@@ -209,6 +210,7 @@ func onTimer(w uintptr) {
 
 func fitView() {
 	view.fit()
+	diagf("fit: zoom=%.4f origin=(%.2f,%.2f) area=%dx%d", view.zoom, view.originX, view.originY, view.area.W, view.area.H)
 	minimapDirty = true
 	hintDirty = true
 	invalidateAll()
@@ -404,7 +406,9 @@ var comboEditProc = syscall.NewCallback(onComboEditKey)
 
 func onComboEditKey(hwnd, m, w, l uintptr) uintptr {
 	if uint32(m) == wmKeyDown && w == vkReturn {
-		if call(user32, "SendMessageW", subnetCombo, uintptr(cbGetDroppedState), 0, 0) == 0 {
+		dropped := call(user32, "SendMessageW", subnetCombo, uintptr(cbGetDroppedState), 0, 0) != 0
+		diagf("cidr edit: Enter, list dropped=%v", dropped)
+		if !dropped {
 			postMessage(mainWindow, wmComboSubmit, 0, 0)
 			return 0
 		}

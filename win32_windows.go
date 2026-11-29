@@ -708,7 +708,8 @@ const helpText = "LAN Monitor controls\n\n" +
 	"F11                Toggle full screen\n" +
 	"F1                 Show this help\n" +
 	"Home / Fit button  Fit the whole subnet\n" +
-	"Enter in CIDR box  Apply the typed subnet (no scan)\n\n" +
+	"Enter in CIDR box  Apply the typed subnet (no scan)\n" +
+	"Diagnostics        LANMONITOR_DIAG=1, see BUILD.md\n\n" +
 	"Scan is a finite sweep of the whole subnet. Monitoring re-probes only the\n" +
 	"devices that answered, at the configured interval."
 

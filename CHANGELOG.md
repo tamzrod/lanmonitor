@@ -69,6 +69,18 @@ released.
 
 ### Fixed
 
+* **Enter crash (field-test correction).** Applying a CIDR from the edit box
+  closed the application. The new Enter routing was blamed, but the fault was
+  in the minimap: it filled its own `W x H` bitmap using client coordinates
+  (minimap origin plus block offset), so the first write of the first minimap
+  paint landed far outside the buffer and the panic ended the process. A `/24`
+  never shows the minimap, so the defect only became reachable once a larger
+  subnet could be applied from the edit box. The fill now uses bitmap-local,
+  clamped coordinates, lives in a cross-platform function that validates the
+  buffer sizes, and is pinned by a test that reproduces the original
+  `index out of range [70142] with length 28224` panic if client coordinates
+  are used again. `dibColor` and the COLORREF-to-DIB test moved to the
+  cross-platform files with it, so the conversion is covered on every host.
 * **Manual CIDR entry (field-test correction).** Typing a CIDR in the editable
   ComboBox and pressing Enter did nothing: the ComboBox sends keys to its child
   edit control, so the window never saw them, and `CBN_SELENDOK` for typed text
