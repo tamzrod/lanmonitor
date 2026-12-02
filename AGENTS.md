@@ -1,3 +1,16 @@
+# Operation CWAL — Modbus Scanner V1 field-test correction pass
+
+When the operator types "Operation CWAL", execute the current correction mandate below. The original creation mandate is retained as historical baseline and regression constraints, not an instruction to recreate the application.
+
+## Active mandate — authorized TODO 01–03
+Work only on modbus-scanner-v1, starting from its latest remote head. Inspect current implementation, git status and modbus-scanner/VERSION-1.md. Preserve existing functionality and prior commits. Implement only the three approved field-test TODOs:
+1. Dedicated Stop beside Test TCP: cancel in-flight dial, clean sockets, restore controls, show Cancelled, reject late results, disabled when idle. Do not change other scan controls.
+2. Draggable horizontal splitters between Port Discovery, Unit ID/Scan Test and Register Discovery; vertical splitter between Unit ID and Scan Test. Default at least five Unit ID data rows at normal DPI when space permits; resizable columns, minimum pane sizes, stable square map/minimap/hit testing. Handle mouse capture, resize, DPI and active scans.
+3. Clickable sortable headers in both discovery tables; toggle ascending/descending, show direction indicator, numeric port/unit and actual-duration latency sorting, meaningful status/detail ordering, preserve selected identity and active sort as results arrive. Avoid UI stalls and do not change scan scheduling.
+
+Investigate actual code before editing; make minimal corrections. Add regression tests for cancellation, layout bounds, sort comparators, selection identity and incoming results as applicable. Run existing host tests, race, vet, Windows vet/test compilation, GUI and diagnostic cross-build, PE verification and SHA256. Verify no protocol or read-only regressions. Native Windows GUI tests must be explicitly pending unless actually executed. Update VERSION-1.md, TESTING.md, CHANGELOG.md, AUDIT.md and relevant architecture documentation with evidence; distinguish implemented from field-verified. Commit and push only this branch. Report exact SHA, changed files, test evidence, artifact size/hash, remaining Windows field tests and PowerShell rebuild commands. No merge, tag, release or unrelated features. STOP at AWAITING_HUMAN_APPROVAL.
+
+## Historical creation baseline
 # Operation CWAL — Modbus Scanner V1
 When the operator says "Operation CWAL", execute this mandate. This is the approved creation scope, not a request to brainstorm. Work on modbus-scanner-v1 only. Branch based on main to isolate unfinished V4. Inspect existing governance and code before changes. Preserve main and v4; no merge, tag or release. Document design before coding, implement, test, audit, commit and push, then STOP at AWAITING_HUMAN_APPROVAL.
 
