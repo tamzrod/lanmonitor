@@ -188,7 +188,7 @@ func TestQRCodesDecodeAtDisplaySizes(t *testing.T) {
 }
 
 func TestAboutText(t *testing.T) {
-	if got, want := windowTitle(), "LAN Monitor — Version 3"; got != want {
+	if got, want := windowTitle(), "LAN Monitor — Version 5"; got != want {
 		t.Fatalf("window title = %q, want %q", got, want)
 	}
 	if aboutQuote != "Gwapong Pilipino Taas Noo Kahit Kanino!" {

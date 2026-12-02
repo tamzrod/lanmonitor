@@ -5,7 +5,7 @@ subnet answer ICMP echo requests, then keeps watching the ones that do.
 
 **A visual LAN ping monitor for IT, network administrators and industrial OT networks.** See all 254 usable IP addresses in a fixed, colour-coded grid, spot devices that stop responding, and open their management interfaces directly. No installation, account, monitoring server or database required.
 
-[Download Version 3](https://github.com/tamzrod/lanmonitor/releases/tag/v3) · [All releases](https://github.com/tamzrod/lanmonitor/releases)
+[Download Version 5](https://github.com/tamzrod/lanmonitor/releases/tag/v5) · [All releases](https://github.com/tamzrod/lanmonitor/releases)
 
 ## Why LAN Monitor?
 
@@ -13,17 +13,20 @@ Unlike a discovery-only IP scanner, LAN Monitor combines subnet discovery with c
 
 Typical uses include checking office and home LAN devices, industrial Ethernet and SCADA networks, PLCs, RTUs, meters, inverters, gateways, and remote LANs reachable through VPNs. ICMP reachability does not establish device health or protocol availability.
 
-Version 3 adds a native **Help > About** dialog with the application icon and
-optional Maya and GCash donation QR images, a right-click menu on every IP cell,
-and an editable network selector. A discovered host can be opened in HTTP, HTTPS,
-SSH, Telnet, RDP, SMB, a custom port, a continuous ping, or copied to the
-clipboard. The selector auto-detects IPv4 `/24` networks on active Ethernet,
+Version 5 adds optional **Pro Mode**, a manual single-port TCP/UDP scan of the
+selected `/24`, and releases the optional **Modbus Scanner V1** companion beside
+LAN Monitor. Version 3's native **Help > About** dialog, right-click client menu
+and editable network selector are preserved. A discovered host can be opened in
+HTTP, HTTPS, SSH, Telnet, RDP, SMB, a custom port, a continuous ping, or copied to
+the clipboard. The selector auto-detects IPv4 `/24` networks on active Ethernet,
 Wi-Fi and VPN adapters, can be refreshed, and accepts a manually typed CIDR.
 Version 2's adaptive monitoring is unchanged: a full sweep every 15 seconds finds
 the hosts, and only the hosts that answered are probed every second, so a live
 network is not flooded with 254 probes per second.
 
-* Portable Windows AMD64 executable (`lanmonitor-v3.exe`), MIT licensed.
+* Portable Windows AMD64 executable (`lanmonitor.exe`), MIT licensed.
+* Optional **Modbus Scanner V1** companion (`modbus-scanner.exe`), released
+  separately and kept at version 1.
 * Native Win32 GUI drawn with GDI; only system DLLs are used.
 * Embedded retro network icon for Explorer, the title bar, the taskbar, Alt+Tab
   and the About dialog. The executable needs no external image files.
@@ -38,10 +41,10 @@ network is not flooded with 254 probes per second.
   runtime is bundled.
 * Nothing is scanned at startup, and monitoring is off by default.
 * Manual **Scan** and **Stop** buttons.
-* Optional **Pro Mode** development candidate: a manual, single-port TCP or
-  UDP probe of the selected `/24`. It is off at startup, sends no application
-  payload and performs no protocol probing, polling or writes. TCP Open means
-  only that a connection succeeded; UDP Open requires a received reply.
+* Optional **Pro Mode**: a manual, single-port TCP or UDP probe of the selected
+  `/24`. It is off at startup, sends no application payload and performs no
+  protocol probing, polling or writes. TCP Open means only that a connection
+  succeeded; UDP Open requires a received reply.
 * No traceroute, automatic port scanning, payment processing, tracking or
   automatic network requests. Pro Mode is manual and off by default. The About
   dialog contains static Maya and GCash donation QR images; they are not used
@@ -49,8 +52,11 @@ network is not flooded with 254 probes per second.
 
 ## Download
 
-Grab `lanmonitor-v3.exe` from the [latest release](https://github.com/tamzrod/lanmonitor/releases),
-verify it against `SHA256SUMS.txt`, and run it. Windows 10 or 11, 64-bit.
+Grab `lanmonitor.exe` from the [V5 release](https://github.com/tamzrod/lanmonitor/releases/tag/v5).
+The same release carries the optional `modbus-scanner.exe` and a ZIP with both
+programs side by side. Verify every download against `SHA256SUMS.txt`, then run
+`lanmonitor.exe`. Windows 10 or 11, 64-bit. See [VERSION-5.md](VERSION-5.md)
+for release contents, artifact checksums and limitations.
 
 ## Usage
 
@@ -71,8 +77,9 @@ verify it against `SHA256SUMS.txt`, and run it. Windows 10 or 11, 64-bit.
 6. Right-click any cell, whatever its colour, to open the client menu.
 7. Use **Help > About** for the project URL, the release quote and optional
    Maya and GCash donation QR codes.
-8. Optionally tick **Pro Mode** to switch the grid to a manual TCP connect view.
-   Pro Mode is a development candidate, not part of the v3 release.
+8. Optionally tick **Pro Mode** to switch the grid to a manual TCP or UDP port
+   view. Pro Mode is included in Version 5 and is still manual and off by
+   default.
 
 **Stop** ends monitoring, cancels probes in flight, discards a queued sweep and
 unticks the box. The map keeps the last known state until the next scan.
@@ -88,10 +95,10 @@ the field before it opened, unless a selection was committed while the list was
 open, in which case the selected CIDR stays. A selection never leaves the edit
 field blank.
 
-## Pro Mode — single-port TCP/UDP scan (development candidate)
+## Pro Mode — single-port TCP/UDP scan
 
-**Pro Mode** is an optional advanced view. It is **off at startup** and does not
-run any network operation when it is toggled.
+**Pro Mode** is an optional advanced view included in Version 5. It is **off at
+startup** and does not run any network operation when it is toggled.
 
 When Pro Mode is on:
 
@@ -300,20 +307,27 @@ and sleep states all suppress replies.
 * A sweep is a burst of 254 echo requests. Use the program only on networks you
   are allowed to probe.
 
-## Optional development companion
+## Optional companion — Modbus Scanner V1
 
-`modbus-scanner/` contains **Modbus Scanner V1**, an independent field candidate
-for checking Modbus TCP endpoints and mapping their address space. It is under
-development, is not part of LAN Monitor, and is **not released** with LAN
-Monitor.
+`modbus-scanner/` contains **Modbus Scanner V1**, an independent optional
+companion for checking Modbus TCP endpoints and mapping their address space. It
+is released as a separate executable in the Version 5 release, keeps its own
+version 1 and is not part of the LAN Monitor executable or version number.
 
 If `modbus-scanner.exe` is placed beside `lanmonitor.exe`, the IP-cell
 right-click menu shows **Modbus TCP Scanner**. The item is disabled when the
 file is absent. LAN Monitor resolves the companion from its own executable
 directory, not the current working directory, starts it asynchronously with
 `--ip <selected IPv4>` as separate arguments and no shell, and does not wait for
-it. The companion only pre-fills the address; it does not scan at startup. See
-[modbus-scanner/README.md](modbus-scanner/README.md).
+it. The companion only pre-fills the address; it does not scan at startup.
+
+Modbus Scanner is read-only and manual: function codes 01–04 only, no writes,
+no RTU serial or RTU-over-TCP, no polling, no automatic network-wide discovery
+and no startup traffic. Its register map and device results are not proof that
+unreported addresses or unit IDs are absent. The operator reports the V5
+candidate tested and authorises release; individual native test evidence is not
+independently recorded. See [modbus-scanner/README.md](modbus-scanner/README.md)
+and [VERSION-5.md](VERSION-5.md).
 
 ## Build
 
@@ -322,7 +336,7 @@ executable from `golang.org/x/image`; it is not an external runtime. The icon
 resource is committed as `rsrc_windows_amd64.syso`, so a normal build embeds it:
 
 ```sh
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v3.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor.exe .
 ```
 
 If the icon changes, regenerate the resource object first:
@@ -345,6 +359,15 @@ GOOS=windows GOARCH=amd64 go vet ./...                 # type-checks the Windows
 GOOS=windows GOARCH=amd64 go test -c -o /dev/null .    # windows-only ABI tests compile
 ```
 
+The optional companion has its own module:
+
+```sh
+cd modbus-scanner
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
 Unit tests cover subnet parsing, network adapter classification and filtering,
 `/24` derivation from adapter addresses, candidate ordering and de-duplication,
 the address map, grid geometry and hit testing, the promotion/demotion state
@@ -365,7 +388,7 @@ embedded icon resource with `cmd/verify-pe`.
 
 ## Search keywords
 
-Portable LAN monitor, Windows network monitor, real-time IP address grid, visual subnet scanner, continuous ping monitor, IPv4 /24 network scanner, ICMP host availability, adaptive polling, network troubleshooting, industrial Ethernet, OT network monitoring, SCADA network diagnostics, VPN subnet monitoring, WireGuard LAN monitor, network device reachability, portable network utility, Go Win32.
+Portable LAN monitor, Windows network monitor, real-time IP address grid, visual subnet scanner, continuous ping monitor, IPv4 /24 network scanner, TCP port scanner, UDP port probe, Modbus TCP scanner, ICMP host availability, adaptive polling, network troubleshooting, industrial Ethernet, OT network monitoring, SCADA network diagnostics, VPN subnet monitoring, WireGuard LAN monitor, network device reachability, portable network utility, Go Win32.
 
 ## License
 

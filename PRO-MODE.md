@@ -1,14 +1,15 @@
 # LAN Monitor Pro Mode — Single-Port TCP/UDP Subnet Scanner
 
-Status: development candidate on `modbus-scanner-v1`. Not released, not merged
-and not tagged. The corrected Modbus Scanner V1 module is preserved unchanged.
+Status: included in **LAN Monitor V5**, released 2026-12-02. The optional
+Modbus Scanner V1 companion is released separately and remains version 1.
 
 Implementation status: transport model, bounded TCP and UDP probes, Pro Mode
 controls, protocol selector, legend, progress, hover and mutual exclusion are
 implemented. A Windows field test found that checking Pro Mode revealed nothing;
-the missing dispatch was corrected on 2026-12-02. Host tests pass. Native
-Windows GUI, DPI, packet-capture, real-network and Winsock ICMP acceptance remain
-pending.
+the missing dispatch was corrected before release. Host tests pass. The operator
+explicitly reports the V5 candidate tested and authorises release. Individual
+native GUI, DPI, packet-capture, real-network and Winsock ICMP evidence was not
+independently recorded.
 
 ## Scope
 
@@ -153,8 +154,8 @@ an older session are rejected.
   does not wait for the full deadline after **Stop** or a protocol change.
 
 Windows may suppress or delay ICMP delivery. If the error is not attributable,
-the result stays Open/Filtered rather than claiming Closed. Native Windows
-Winsock verification remains pending.
+the result stays Open/Filtered rather than claiming Closed. This remains a
+documented limitation even though the operator reports the candidate tested.
 
 ## Protocol switching and stale results
 
@@ -212,15 +213,16 @@ Winsock verification remains pending.
 - [x] Existing ping, monitor, subnet, context-menu and companion tests still
       pass.
 - [x] DPI and window-height logic is tested on the host; native Windows DPI and
-      interaction checks remain pending.
+      interaction checks are operator-reported, not independently recorded.
 - [x] Pro Mode on/off view transition is covered by `proModeViewFor` tests.
 - [x] `WM_COMMAND` and custom-message dispatch are guarded by a source-level
       regression test.
 - [ ] Native Windows: checking Pro Mode immediately reveals port `502`, the
       TCP/UDP selector and **Port Scan**; unchecking hides them and restores the
-      ping layout.
+      ping layout. Operator-reported only; individual evidence not recorded.
 - [ ] Native Windows: Winsock ICMP delivery for UDP and packet-capture proof of
-      one empty datagram per address.
+      one empty datagram per address. Operator-reported only; individual
+      evidence not recorded.
 
 ## Automated evidence
 
@@ -245,8 +247,10 @@ that the Windows field build lacked.
 The Modbus Scanner V1 module's own tests, race, vet and Windows build remain
 unchanged and pass.
 
-The corrected artifact is recorded in [BUILD.md](BUILD.md), including its size
-and SHA256. Native Windows runtime evidence is still pending.
+The V5 release artifact is recorded in [BUILD.md](BUILD.md) and
+[VERSION-5.md](VERSION-5.md), including its size and SHA256. Native Windows
+runtime evidence is operator-reported; individual test evidence was not
+independently recorded.
 
 ## Limitations
 
@@ -258,5 +262,5 @@ and SHA256. Native Windows runtime evidence is still pending.
   socket. Such a port remains Open/Filtered instead of being guessed closed.
 * The scan is one port and one protocol only and does not identify the service.
 * The /24 limit and the 254-address map are unchanged.
-* Native Windows GUI, DPI, Winsock ICMP and real-network acceptance remain
-  pending.
+* Native Windows GUI, DPI, Winsock ICMP and real-network acceptance is
+  operator-reported; individual evidence was not independently recorded.

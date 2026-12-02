@@ -132,8 +132,9 @@ the build host.
 ## Verified build evidence
 
 The following was performed on the development host on 2026-12-02 with Go
-1.27.4, cross-compiling from Linux. Native Windows runtime acceptance is still
-pending.
+1.27.4, cross-compiling from Linux. The operator reports the V5 candidate tested
+and authorises release; individual native Windows evidence was not independently
+recorded.
 
 ```text
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
@@ -156,5 +157,5 @@ Both artifacts report PE32+ AMD64, `CGO_ENABLED=0`, `-buildvcs=false`, `-trimpat
 `comctl32.dll` are resolved at runtime with `NewLazyDLL`.
 
 The artifact hashes change whenever the source changes. Rebuild and re-hash
-before publishing a field candidate. The artifacts are development outputs and
-are not committed (`.gitignore` excludes `*.exe`).
+before publishing. The artifacts are release outputs and are not committed
+(`.gitignore` excludes `*.exe`).

@@ -2,7 +2,7 @@ name: Modbus Scanner CI
 
 on:
   push:
-    branches: [modbus-scanner-v1]
+    branches: [main, modbus-scanner-v1]
   pull_request:
   workflow_dispatch:
 

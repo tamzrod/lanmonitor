@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  BINARY: lanmonitor-v3.exe
+  BINARY: lanmonitor.exe
 
 jobs:
   test:
@@ -50,7 +50,7 @@ jobs:
           GOOS=windows GOARCH=amd64 "$(go env GOPATH)/bin/staticcheck" ./...
 
   build:
-    name: Build lanmonitor-v3.exe
+    name: Build lanmonitor.exe
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +96,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: lanmonitor-v3-windows-amd64
+          name: lanmonitor-v5-windows-amd64
           path: |
             ${{ env.BINARY }}
             SHA256SUMS.txt

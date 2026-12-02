@@ -1,11 +1,14 @@
 # Modbus Scanner — Portable Modbus TCP Scanner for Windows
 
 Modbus Scanner is a single-file Windows AMD64 utility for checking Modbus TCP
-endpoints and mapping their address space. It is an optional development
-companion to [LAN Monitor](../README.md), not a LAN Monitor release.
+endpoints and mapping their address space. It is an optional companion to
+[LAN Monitor](../README.md), released as a separate executable in LAN Monitor
+V5 while keeping its own version 1.
 
-> Status: Version 1 field candidate. Automated tests and Windows cross-build
-> checks are complete. Native Windows runtime acceptance is pending.
+> Status: Version 1, released 2026-12-02. Automated tests and Windows
+> cross-build checks are complete. The operator reports the V5 candidate tested
+> and authorises release; individual native Windows evidence was not
+> independently recorded.
 
 [Design](ARCHITECTURE.md) · [Build](BUILD.md) · [Testing](TESTING.md) ·
 [Audit](AUDIT.md) · [Changelog](CHANGELOG.md) · [Version 1](VERSION-1.md)
@@ -96,8 +99,8 @@ LAN Monitor shows **Modbus TCP Scanner** in the right-click menu of an IP cell
 when `modbus-scanner.exe` is in the same directory as the LAN Monitor executable.
 The item is disabled when the companion is absent. LAN Monitor starts the
 companion asynchronously with `--ip <selected IPv4>` as separate arguments, with
-no shell, and does not wait for it. The companion is optional and remains
-unreleased while it is a field candidate.
+no shell, and does not wait for it. The companion is optional and is released
+as `modbus-scanner.exe` alongside LAN Monitor V5.
 
 ## Limitations
 

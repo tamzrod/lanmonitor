@@ -1,15 +1,34 @@
-# Source and Win32 audit — Version 3
+# Source and Win32 audit — Version 5
 
 ## Scope
 
-This audit covers the Version 3 source on `feature/version-3`, including the
-Windows-specific `main_windows.go`, the platform-independent `logic.go`,
-`networks.go`, `subnet.go` and `qr.go`, the asset embedding and icon resource,
-the tests, the CI workflow and the release artifact checks. It also covers the
-network-selector correction, the committed-subnet correction and the asset
-integration that republished the v3 prerelease.
-No Windows runtime or GUI acceptance was performed for Version 3; that is the
-purpose of the pre-release.
+This audit covers the **Version 5** release: the Version 3 LAN Monitor base,
+the optional Pro Mode single-port TCP/UDP view, and the independent Modbus
+Scanner V1 companion. It covers the Windows-specific `main_windows.go`, the
+platform-independent `logic.go`, `networks.go`, `subnet.go`, `qr.go`,
+`tcpscan.go` and `udpscan.go`, the asset embedding and icon resource, the tests,
+the CI workflows and the release artifact checks.
+
+The operator explicitly reports the V5 candidate tested and authorises release.
+Individual Windows GUI, DPI, packet-capture, real-network and Winsock ICMP test
+evidence was not independently recorded. Automated host evidence and artifact
+verification are recorded below; the historical Version 3 sections are retained
+as regression evidence.
+
+## V5 release scope
+
+* LAN Monitor V5 is the existing portable Windows AMD64 GUI, with optional
+  Pro Mode for one port and one protocol over the committed `/24`.
+* Pro Mode sends no application payload, performs no protocol or Modbus probe,
+  and never writes. TCP Open means only that a connection succeeded. UDP Open
+  requires a received datagram; UDP silence is Open/Filtered, not closed.
+* Modbus Scanner V1 remains a separate Go module and version. It is optional,
+  read-only and manual, with Modbus TCP function codes 01–04 only.
+* The LAN Monitor right-click launcher resolves `modbus-scanner.exe` beside its
+  own executable, disables the item when absent, starts the companion
+  asynchronously with the selected IPv4 address and no shell, and does not wait.
+* Release assets are `lanmonitor.exe`, `modbus-scanner.exe`, a ZIP with both
+  side by side and `SHA256SUMS.txt`.
 
 ## Release source reconciliation
 
@@ -267,14 +286,13 @@ the release notes and the release evidence.
   pointer comes from Windows and is used only inside the message handler.
 * Releases are not code-signed, so SmartScreen may warn.
 
-## Pro Mode single-port TCP/UDP scan review (development candidate)
+## Pro Mode single-port TCP/UDP scan review
 
 ### Scope and isolation
 
-This review covers the optional Pro Mode added to the root LAN Monitor source on
-`modbus-scanner-v1`. It is a development candidate, not a v3 release change. The
-independent `modbus-scanner` module is preserved; its correction pass 01–03 and
-its tests are unchanged.
+This review covers the optional Pro Mode included in LAN Monitor V5. The
+independent `modbus-scanner` module is preserved as Modbus Scanner V1; its
+correction pass 01–03 and its tests are unchanged.
 
 Pro Mode uses a separate `portScanModel`. It never writes `subnetModel` host
 records, promotion flags, demotion counters, RTTs or monitoring timers. The
@@ -346,8 +364,9 @@ legend bounds. Root and scanner tests, race, host/Windows vet, Windows test
 compilation, GUI cross-builds, PE verification and SHA256 are recorded in
 [BUILD.md](BUILD.md).
 
-No native Windows runtime, GUI, DPI, packet-capture or real-network acceptance
-was performed for Pro Mode. Those checks remain pending.
+The operator reports the V5 candidate tested and authorises release. Individual
+native Windows runtime, GUI, DPI, packet-capture and real-network evidence for
+Pro Mode was not independently recorded.
 
 ### Field-test correction: missing Pro Mode dispatch
 
@@ -372,9 +391,10 @@ guards the exact `WM_COMMAND`/custom-message wiring that the field test exposed.
 Corrected artifact: `lanmonitor.exe`, 3,177,472 bytes, SHA256
 `8c97d807…`. The size increase is consistent with the TCP runner and Go `net`
 code now being linked instead of eliminated. This is build evidence, not native
-GUI evidence; the Windows click-to-visibility check remains pending.
+GUI evidence; the Windows click-to-visibility check is operator-reported for V5,
+not independently recorded.
 
-### Pro Mode UDP extension (development candidate)
+### Pro Mode UDP extension
 
 The TCP-only Pro Mode was extended with a compact TCP/UDP selector. The
 selector is a `COMBOBOX` with `CBS_DROPDOWNLIST`, visible only in Pro Mode,
@@ -409,6 +429,7 @@ protocol resets and protocol-specific legend/hover/counts. The host suite passes
 with `go test` and `go test -race`; Windows vet and test compilation pass.
 
 Windows Winsock ICMP delivery and packet-capture proof of the single empty
-datagram remain pending native field checks. If Windows suppresses the ICMP
-error, the result stays Open/Filtered rather than being reported as closed. The
-static import table remains `kernel32.dll` only; Winsock is loaded on demand.
+datagram are operator-reported for V5; individual evidence was not independently
+recorded. If Windows suppresses the ICMP error, the result stays Open/Filtered
+rather than being reported as closed. The static import table remains
+`kernel32.dll` only; Winsock is loaded on demand.

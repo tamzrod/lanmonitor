@@ -5,8 +5,9 @@
 This audit covers the independent `modbus-scanner/` module on branch
 `modbus-scanner-v1`: protocol, client, port scan, unit scan, register engine,
 mapping, Win32 UI, companion integration in LAN Monitor, tests, build artifacts
-and documentation. Native Windows runtime acceptance was not performed and is
-explicitly pending.
+and documentation. The operator reports the V5 candidate tested and authorises
+release; individual native Windows runtime evidence was not independently
+recorded.
 
 ## Independence
 
@@ -124,4 +125,4 @@ Performed on 2026-12-02 with Go 1.27.4:
   `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d`.
 
 Native Windows GUI, DPI, list-view, painting and real-device acceptance is
-**pending** and is not claimed here.
+operator-reported for V5; individual evidence was not independently recorded.

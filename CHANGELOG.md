@@ -1,10 +1,12 @@
 # Changelog
 
-## Pro Mode development candidate — unreleased
+## v5 — 2026-12-02
 
-Optional single-port TCP/UDP view for LAN Monitor, developed on
-`modbus-scanner-v1`. It is not part of the v3 release and does not change the
-Modbus Scanner V1 companion.
+LAN Monitor V5 releases the optional Pro Mode TCP/UDP scanner and the
+independent **Modbus Scanner V1** companion. The operator explicitly reports the
+V5 candidate tested and authorises release; individual native test evidence was
+not independently recorded. Version 3 host actions and Version 2 adaptive
+monitoring are preserved.
 
 ### Added
 
@@ -48,17 +50,37 @@ Modbus Scanner V1 companion.
   Added them, plus a `proMode` timer guard and regression tests for the on/off
   view transition and dispatch wiring.
 
-### Limits
+### Companion
+
+* **Modbus Scanner V1** is released as `modbus-scanner.exe` beside
+  `lanmonitor.exe`. It remains version 1, has its own Go module and is optional.
+* The companion is read-only, manual and limited to Modbus TCP function codes
+  01–04. It has no writes, RTU serial, RTU-over-TCP, polling, automatic
+  network-wide discovery or startup traffic.
+* The LAN Monitor right-click **Modbus TCP Scanner** item is enabled only when
+  the companion is beside `lanmonitor.exe`; it starts asynchronously with the
+  selected IPv4 address and no shell.
+
+### Limitations
 
 * One port and one protocol at a time; no service identification and no Modbus
-  probing.
+  probing in Pro Mode.
 * TCP Open only proves that a connection succeeded.
 * UDP Open requires a received reply. UDP Open/Filtered means silence, not proof
-  of open or closed. Windows ICMP delivery behaviour remains to be field-checked.
-* Native Windows GUI, DPI, packet-capture and real-network acceptance remain
-  pending.
+  of open or closed.
+* Windows may suppress or delay ICMP port-unreachable errors. Native GUI, DPI,
+  Winsock ICMP, packet-capture and real-network acceptance is operator-reported;
+  individual evidence was not independently recorded.
 
-## v3 - unreleased
+### Artifacts
+
+| Asset | Size | SHA256 |
+| --- | ---: | --- |
+| `lanmonitor.exe` | 3,197,952 bytes | `2be4f182a3977b2090ed55609510aaf00bf491908d60d663f2ed06d36b569d12` |
+| `modbus-scanner.exe` | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
+| `lanmonitor-v5-windows-amd64.zip` | 2,586,130 bytes | `2510a9c11b525029dc25eb7678c934243f0b103bbf24e9a7df336f5dff8be118` |
+
+## v3 - released
 
 Host actions and release identity. Version 2's adaptive monitoring is preserved
 unchanged.

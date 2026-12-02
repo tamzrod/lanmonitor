@@ -307,13 +307,13 @@ func TestStateColorsAreDistinct(t *testing.T) {
 }
 
 func TestVersionIdentity(t *testing.T) {
-	if appVersion != 3 {
-		t.Errorf("appVersion = %d, want 3", appVersion)
+	if appVersion != 5 {
+		t.Errorf("appVersion = %d, want 5", appVersion)
 	}
 	if appName != "LAN Monitor" {
 		t.Errorf("appName = %q", appName)
 	}
-	if title := windowTitle(); title != "LAN Monitor — Version 3" {
+	if title := windowTitle(); title != "LAN Monitor — Version 5" {
 		t.Errorf("title = %q", title)
 	}
 }
@@ -591,7 +591,7 @@ func TestAboutIdentity(t *testing.T) {
 	if aboutQuote != "Gwapong Pilipino Taas Noo Kahit Kanino!" {
 		t.Errorf("aboutQuote = %q", aboutQuote)
 	}
-	if got := windowTitle(); got != "LAN Monitor — Version 3" {
+	if got := windowTitle(); got != "LAN Monitor — Version 5" {
 		t.Errorf("windowTitle() = %q", got)
 	}
 }

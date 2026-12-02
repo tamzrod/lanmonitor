@@ -2,8 +2,9 @@
 
 Modbus Scanner V1 is an independent portable Windows AMD64 companion to LAN
 Monitor. It is developed on branch `modbus-scanner-v1` and has its own source
-folder, module and version. It is not part of the LAN Monitor release and is not
-tagged or released by Operation CWAL.
+folder, module and version. It is released as an optional `modbus-scanner.exe`
+asset in LAN Monitor V5; it is not part of the LAN Monitor executable or version
+number.
 
 ## Identity
 
@@ -44,21 +45,22 @@ registry changes, administrator rights and startup network activity.
 
 ## Acceptance state
 
-V1 is a field candidate. Automated evidence on 2026-12-02: 93 test functions
-pass on the Linux host, the race detector passes, the Windows test binary
-compiles, `go vet` passes on both host and Windows, and both GUI and console
-AMD64 PE32+ artifacts pass `cmd/verify-pe`. The GUI artifact is 2,662,912 bytes
-with SHA256 `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07`.
+V1 was released on 2026-12-02 as an optional companion in LAN Monitor V5.
+Automated evidence on 2026-12-02: 93 test functions pass on the Linux host, the
+race detector passes, the Windows test binary compiles, `go vet` passes on both
+host and Windows, and both GUI and console AMD64 PE32+ artifacts pass
+`cmd/verify-pe`. The GUI artifact is 2,662,912 bytes with SHA256
+`89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07`.
 
-Native Windows GUI, DPI, splitter dragging, list-view sorting, painting and
-real-device acceptance is pending and must not be claimed until it is actually
-performed.
+The operator explicitly reports the V5 candidate tested and authorises release.
+Individual native Windows GUI, DPI, splitter dragging, list-view sorting,
+painting and real-device evidence was not independently recorded.
 
 ## Field-test correction pass 01–03
 
 The operator authorised three corrections after the first field test. All three
-are implemented and host-tested. Native Windows field verification remains
-pending.
+are implemented and host-tested. The operator reports the V5 candidate tested;
+individual native field evidence was not independently recorded.
 
 * **TODO 01 — TCP Test cancellation: implemented.** A dedicated **Stop** button
   sits beside **Test TCP**. It is disabled when no TCP test is active, cancels

@@ -1,9 +1,11 @@
 # Changelog — Modbus Scanner
 
-## V1 — field candidate
+## V1 — released 2026-12-02
 
-First independent version. Modbus Scanner is a development companion to LAN
-Monitor and is not part of a LAN Monitor release.
+First independent version. Modbus Scanner is an optional companion released as
+a separate executable with LAN Monitor V5. The operator reports the V5 candidate
+tested and authorises release; individual native test evidence was not
+independently recorded.
 
 ### Correction pass — field-test TODO 01–03
 

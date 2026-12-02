@@ -99,14 +99,15 @@ The TODO 01–03 correction pass added these host tests:
 
 These tests verify host logic and Win32 message wiring compiles for Windows.
 They do not replace native Windows interaction tests. Dragging splitters,
-clicking headers, DPI changes and TCP Stop against a slow target remain
-**pending** until performed on a Windows desktop and recorded.
+clicking headers, DPI changes and TCP Stop against a slow target are
+operator-reported for V5; individual evidence was not independently recorded.
 
 ## Windows runtime evidence
 
-Native Windows GUI and runtime acceptance is **pending**. The Linux-host tests,
-Windows cross-compilation and PE inspection are automated. Field behaviour on a
-real Windows desktop and on real Modbus equipment must be recorded separately.
+The operator reports native Windows GUI and runtime acceptance for V5. The
+Linux-host tests, Windows cross-compilation and PE inspection are automated.
+Individual field evidence on a real Windows desktop and on real Modbus equipment
+was not independently recorded.
 
 ## Automated evidence (2026-12-02)
 
