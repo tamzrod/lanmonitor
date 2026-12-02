@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -61,6 +62,7 @@ const (
 	ctxCustomPort
 	ctxContinuousPing
 	ctxCopyIP
+	ctxModbusScanner
 )
 
 var (
@@ -86,6 +88,7 @@ const (
 	actionCustomPort
 	actionContinuousPing
 	actionCopyIP
+	actionModbusScanner
 )
 
 func (a clientAction) String() string {
@@ -108,6 +111,8 @@ func (a clientAction) String() string {
 		return "Continuous Ping"
 	case actionCopyIP:
 		return "Copy IP Address"
+	case actionModbusScanner:
+		return "Modbus TCP Scanner"
 	default:
 		return "Client"
 	}
@@ -131,6 +136,7 @@ var contextMenuItems = []contextMenuItem{
 	{ctxCustomPort, "Custom Port", actionCustomPort},
 	{ctxContinuousPing, "Continuous Ping", actionContinuousPing},
 	{ctxCopyIP, "Copy IP Address", actionCopyIP},
+	{ctxModbusScanner, "Modbus TCP Scanner", actionModbusScanner},
 }
 
 func contextAction(id int) (clientAction, bool) {
@@ -388,6 +394,8 @@ func buildClientCommand(action clientAction, ip string, custom customPort) (comm
 		return command{Kind: launchProcess, Target: "ping.exe", Args: []string{"-t", addr}, NewConsole: true}, nil
 	case actionCopyIP:
 		return command{Kind: launchClipboard, Target: addr}, nil
+	case actionModbusScanner:
+		return command{Kind: launchProcess, Target: companionName, Args: companionArgs(addr)}, nil
 	}
 	return command{}, errUnknownAction
 }
@@ -436,9 +444,25 @@ func unavailableMessage(action clientAction) string {
 		return "The selected client is not available on this system."
 	case actionCopyIP:
 		return "Could not copy the IP address to the clipboard."
+	case actionModbusScanner:
+		return "Modbus Scanner companion (modbus-scanner.exe) is not available beside LAN Monitor."
 	default:
 		return action.String() + " is not available on this system."
 	}
+}
+
+const companionName = "modbus-scanner.exe"
+
+// companionPath resolves the optional Modbus Scanner beside the LAN Monitor
+// executable, never relative to the current working directory.
+func companionPath(exePath string) string {
+	return filepath.Join(filepath.Dir(exePath), companionName)
+}
+
+// companionArgs passes the selected address as a separate argument. No shell
+// is involved.
+func companionArgs(ip string) []string {
+	return []string{"--ip", ip}
 }
 
 // windowTitle is the exact title bar text for this release.

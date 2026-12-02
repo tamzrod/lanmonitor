@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -162,6 +163,7 @@ const (
 	esNumber        = 0x2000
 
 	mfString    = 0x00000000
+	mfGrayed    = 0x00000001
 	mfPopup     = 0x00000010
 	mfSeparator = 0x00000800
 
@@ -496,6 +498,30 @@ func launch(c command) error {
 	return errUnknownAction
 }
 
+// modulePath returns the full path of this executable. The companion is
+// resolved beside it, never relative to the current working directory.
+func modulePath() string {
+	buf := make([]uint16, 1024)
+	n := call(kernel32, "GetModuleFileNameW", instance, unsafe.Pointer(&buf[0]), len(buf))
+	if n == 0 || int(n) >= len(buf) {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+func companionExecutable() (string, bool) {
+	exe := modulePath()
+	if exe == "" {
+		return "", false
+	}
+	path := companionPath(exe)
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return path, false
+	}
+	return path, true
+}
+
 func showContextMenu() {
 	var pt point
 	if call(user32, "GetCursorPos", unsafe.Pointer(&pt)) == 0 {
@@ -519,7 +545,13 @@ func showContextMenu() {
 		if item.ID == ctxContinuousPing {
 			call(user32, "AppendMenuW", menu, uintptr(mfSeparator), uintptr(0), uintptr(0))
 		}
-		call(user32, "AppendMenuW", menu, uintptr(mfString), uintptr(item.ID), item.Label)
+		flags := uintptr(mfString)
+		if item.Action == actionModbusScanner {
+			if _, ok := companionExecutable(); !ok {
+				flags |= mfGrayed
+			}
+		}
+		call(user32, "AppendMenuW", menu, flags, uintptr(item.ID), item.Label)
 	}
 	call(user32, "SetForegroundWindow", mainWindow)
 	cmd := call(user32, "TrackPopupMenu", menu,
@@ -564,6 +596,14 @@ func handleContextCommand(cmd int) {
 		showError(err.Error())
 		return
 	}
+	if action == actionModbusScanner {
+		path, ok := companionExecutable()
+		if !ok {
+			showError(unavailableMessage(action))
+			return
+		}
+		c.Target = path
+	}
 	if err := launch(c); err != nil {
 		showError(unavailableMessage(action))
 		return
@@ -574,6 +614,8 @@ func handleContextCommand(cmd int) {
 		setStatus("Copied " + ip)
 	case actionCustomPort:
 		setStatus("Opened " + custom.Scheme + " on " + ip + " port " + strconv.Itoa(int(custom.Port)))
+	case actionModbusScanner:
+		setStatus("Opened Modbus Scanner for " + ip)
 	default:
 		setStatus("Opened " + action.String() + " for " + ip)
 	}

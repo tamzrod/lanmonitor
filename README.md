@@ -212,6 +212,21 @@ and sleep states all suppress replies.
 * A sweep is a burst of 254 echo requests. Use the program only on networks you
   are allowed to probe.
 
+## Optional development companion
+
+`modbus-scanner/` contains **Modbus Scanner V1**, an independent field candidate
+for checking Modbus TCP endpoints and mapping their address space. It is under
+development, is not part of LAN Monitor, and is **not released** with LAN
+Monitor.
+
+If `modbus-scanner.exe` is placed beside `lanmonitor.exe`, the IP-cell
+right-click menu shows **Modbus TCP Scanner**. The item is disabled when the
+file is absent. LAN Monitor resolves the companion from its own executable
+directory, not the current working directory, starts it asynchronously with
+`--ip <selected IPv4>` as separate arguments and no shell, and does not wait for
+it. The companion only pre-fills the address; it does not scan at startup. See
+[modbus-scanner/README.md](modbus-scanner/README.md).
+
 ## Build
 
 Go 1.22 or newer, no C toolchain needed. The WebP decoder is compiled into the

@@ -1,0 +1,37 @@
+# Changelog — Modbus Scanner
+
+## V1 — field candidate
+
+First independent version. Modbus Scanner is a development companion to LAN
+Monitor and is not part of a LAN Monitor release.
+
+### Added
+
+* Single-window native Win32/GDI application with editable IPv4 address and port
+  (default 502), **Test TCP** with latency and status.
+* User-initiated bounded port scan of ports 1–65535 (or a narrower range), with
+  502 tried first, open-port-only Modbus probing and a bounded fallback sequence.
+* Port results table with port, TCP state, Modbus state, latency and detail.
+  Double-click a confirmed port to select it.
+* Unit ID discovery for IDs 1–247 and 255 with conservative load and
+  illegal-function fallback.
+* **Scan Test** for FC01, 02, 03 and 04 with offset/count validation, raw bytes,
+  hexadecimal and decoded values, latency and exceptions.
+* Adaptive full 0–65535 register/bit scan with 1, 2, 4, 8 or 16 workers,
+  independent reusable connections, interleaved scheduling, illegal-address
+  subdivision, bounded retries, request budget, Stop and accurate progress.
+* Fixed 256×256 register map with defragmenter-style colours, zoom, drag pan,
+  Fit, square minimap, hover details and per-monitor DPI layout.
+* Optional LAN Monitor right-click **Modbus TCP Scanner** launcher, resolved
+  beside the LAN Monitor executable, disabled when absent, started
+  asynchronously with `--ip` and no shell.
+* Documentation: README, architecture, build, testing, audit, changelog and
+  version notes.
+* PE verification tool for the AMD64 PE32+ GUI artifact.
+
+### Security and safety
+
+* Read-only function codes only.
+* No writes, RTU serial, RTU over TCP, polling, subnet discovery, telemetry,
+  installer, service, registry access or administrator requirement.
+* No network activity at startup.
