@@ -34,14 +34,14 @@ network is not flooded with 254 probes per second.
   loopback and similar virtual adapters are excluded by default.
 * The network input stays editable during discovery and monitoring.
 * No installer, no browser, no runtime to install, no external database. Pro
-  Mode uses the Windows TCP stack (Winsock) through the Go standard library; no
+  Mode uses the Windows TCP/UDP stack (Winsock) through the Go standard library; no
   runtime is bundled.
 * Nothing is scanned at startup, and monitoring is off by default.
 * Manual **Scan** and **Stop** buttons.
-* Optional **Pro Mode** development candidate: a manual, single-port TCP
-  connect scan of the selected `/24`. It is off at startup, sends no payload
-  and performs no protocol probing, polling or writes. An Open result means
-  only that a TCP connection succeeded.
+* Optional **Pro Mode** development candidate: a manual, single-port TCP or
+  UDP probe of the selected `/24`. It is off at startup, sends no application
+  payload and performs no protocol probing, polling or writes. TCP Open means
+  only that a connection succeeded; UDP Open requires a received reply.
 * No traceroute, automatic port scanning, payment processing, tracking or
   automatic network requests. Pro Mode is manual and off by default. The About
   dialog contains static Maya and GCash donation QR images; they are not used
@@ -88,7 +88,7 @@ the field before it opened, unless a selection was committed while the list was
 open, in which case the selected CIDR stays. A selection never leaves the edit
 field blank.
 
-## Pro Mode — single-port TCP scan (development candidate)
+## Pro Mode — single-port TCP/UDP scan (development candidate)
 
 **Pro Mode** is an optional advanced view. It is **off at startup** and does not
 run any network operation when it is toggled.
@@ -96,42 +96,71 @@ run any network operation when it is toggled.
 When Pro Mode is on:
 
 * any running ping/monitor round is stopped and monitoring is left off;
-* **Scan** and **Monitor mode** are disabled so ping and TCP work cannot
+* **Scan** and **Monitor mode** are disabled so ping and Pro Mode work cannot
   overlap;
-* **TCP port** (default `502`, range 1–65535) and **Port Scan** are shown;
-* the grid switches to TCP results and the window shows a port legend and
-  progress strip;
+* **Port** (default `502`, range 1–65535), a compact **TCP/UDP** selector
+  (default TCP) and **Port Scan** are shown;
+* the grid switches to transport results and the window shows a protocol-specific
+  legend and progress strip;
 * **Stop** cancels the port scan;
+* changing the protocol cancels an active scan and clears the previous results;
 * unchecking **Pro Mode** cancels the scan and restores the ping grid.
 
 The scan targets the committed `/24` only: usable addresses `.1`–`.254` on one
-selected TCP port. It does not depend on ICMP, so a host that ignores ping can
-still show an open TCP port.
+selected port. It does not depend on ICMP, so a host that ignores ping can still
+show a TCP Open result or a UDP reply.
+
+### TCP mode
+
+TCP mode performs one connect attempt per address. Open means the TCP connection
+succeeded; no protocol was checked. Refused, Timeout/unreachable, Cancelled,
+Scanning and Not scanned are separate states. A TCP timeout is not labelled
+closed.
+
+### UDP mode
+
+UDP mode sends one generic empty datagram per usable address, with no
+protocol-specific payload and no retries. A successful UDP dial or send is **not**
+proof that a service is open. Results are deliberately conservative:
+
+| UDP result | Meaning |
+| --- | --- |
+| Open | A datagram was received from the target |
+| Refused | An attributable ICMP port-unreachable or explicit connection refusal was reported |
+| Open/Filtered | Silence after the deadline; the port may be open or filtered |
+| Timeout | A dial/write deadline expired before a datagram could be sent |
+| Error | Another unreachable/error, kept distinct from Open and Refused |
+| Cancelled | The scan was stopped before this address completed |
+
+Silence is never labelled closed. Windows may suppress or delay ICMP delivery;
+the implementation accepts both `WSAECONNRESET` and `WSAECONNREFUSED`, and
+otherwise reports Open/Filtered rather than guessing.
 
 | Pro Mode colour | State | Meaning |
 | --- | --- | --- |
-| Light grey | Not scanned | No TCP attempt has completed |
-| Blue | Scanning | A connect attempt is in progress |
-| Green | Open | TCP connection succeeded; no protocol was checked |
-| Orange | Refused | The peer actively refused the connection |
+| Light grey | Not scanned | No attempt has completed |
+| Blue | Scanning | A probe is in progress |
+| Green | Open | TCP connected, or a UDP reply was received |
+| Orange | Refused | The peer/ICMP explicitly refused the port |
+| Yellow | Open/Filtered | UDP silence after the deadline; ambiguous |
 | Dark grey | Timeout/unreachable | Deadline expired or host/network unreachable |
 | Purple | Cancelled | The scan was stopped before this address completed |
-| Red | Error | Another connect error |
+| Red | Error | Another transport error |
 
-A timeout is not labelled closed. Hover a cell for the address, TCP port, state
-and latency. The legend and progress count each usable address once.
+Hover a cell for the address, protocol, port, state and latency. The legend and
+progress count each usable address once.
 
 Limits:
 
-* one port at a time, no multi-port scan, no payload and no Modbus or other
-  protocol probe;
-* 32 bounded connect workers, a 750 ms connect deadline and an 8 ms start
-  pacing interval;
+* one port and one protocol at a time, no multi-port scan, no payload and no
+  Modbus or other protocol probe;
+* 32 bounded workers, a 750 ms deadline and an 8 ms start pacing interval;
 * no automatic polling, no startup scan and no scan while ping/monitor is
   active;
-* changing the committed subnet cancels the port scan and clears the TCP view;
-* a TCP Open result is not evidence that Modbus, HTTP, SSH or any other service
-  is present.
+* changing the committed subnet, port or protocol cancels the scan and clears
+  the old view;
+* TCP Open is not evidence of a service; UDP Open requires a reply, and UDP
+  Open/Filtered is not proof that a port is open or closed.
 
 See [PRO-MODE.md](PRO-MODE.md) for the design and test notes.
 
@@ -256,7 +285,7 @@ and sleep states all suppress replies.
 * Windows 10/11 AMD64. The window layout scales with the system DPI.
 * One `/24` at a time, up to 32 concurrent ICMP probes, 500 ms timeout per
   probe. A sweep of unreachable addresses takes about 4 seconds.
-* Pro Mode uses up to 32 concurrent TCP connects, a 750 ms deadline and an
+* Pro Mode uses up to 32 concurrent TCP/UDP probes, a 750 ms deadline and an
   8 ms start pacing interval. A full scan of silent addresses is bounded but can
   take several seconds.
 * One sweep at a time. A sweep requested while one is still running is queued

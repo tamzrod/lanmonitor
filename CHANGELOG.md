@@ -2,29 +2,32 @@
 
 ## Pro Mode development candidate — unreleased
 
-Optional single-port TCP connect view for LAN Monitor, developed on
+Optional single-port TCP/UDP view for LAN Monitor, developed on
 `modbus-scanner-v1`. It is not part of the v3 release and does not change the
 Modbus Scanner V1 companion.
 
 ### Added
 
-* **Pro Mode** check box, off at startup. Its TCP port, **Port Scan** button,
-  TCP-only hint and legend are hidden until it is ticked.
-* Editable TCP port default `502`, validated 1–65535.
-* Manual scan of the committed `/24` usable addresses `.1`–`.254` for one TCP
-  port, including hosts that do not answer ICMP.
-* Bounded 32-worker connect pool, 750 ms deadlines, 8 ms start pacing,
-  cancellation and prompt socket close. No payload, protocol probe, multi-port
-  scan, polling or write is performed.
-* Port-specific states: Open, Refused, Timeout/unreachable, Cancelled, Error,
-  Scanning and Not scanned. A timeout is never labelled closed.
-* Port legend and progress strip, and hover text with address, port, state and
-  latency.
-* Separate TCP result model with its own session. ICMP host records, promotion,
-  demotion and monitoring timers are not modified.
-* Pro Mode tests for validation, coverage, local listener/refusal, timeout,
-  cancellation, stale sessions, concurrency, progress, state isolation,
-  default visibility, colours and hover text.
+* **Pro Mode** check box, off at startup. Its port, **TCP/UDP** selector,
+  **Port Scan** button and legend are hidden until it is ticked.
+* Editable port default `502`, validated 1–65535, and a compact protocol
+  selector defaulting to TCP.
+* Manual scan of the committed `/24` usable addresses `.1`–`.254` for one port
+  and one protocol, including hosts that do not answer ICMP.
+* TCP mode: one bounded connect attempt per address. UDP mode: one generic empty
+  datagram per address, with no protocol payload and no retries.
+* Bounded 32-worker pool, 750 ms deadlines, 8 ms start pacing, cancellation and
+  prompt socket close. No protocol probe, multi-port scan, polling or write.
+* TCP states: Open, Refused, Timeout/unreachable, Cancelled, Error, Scanning and
+  Not scanned. UDP adds Open/Filtered for silence and keeps other errors
+  distinct; a UDP send is never treated as proof of open.
+* Protocol-specific legend, progress strip and hover text with address,
+  protocol, port, state and latency.
+* Separate transport result model with protocol in its target/session. ICMP host
+  records, promotion, demotion and monitoring timers are not modified.
+* Tests for TCP and UDP local responders, silent listeners, unused ports,
+  cancellation, protocol switching, stale sessions, concurrency, progress,
+  state isolation, default visibility, colours and hover text.
 
 ### Changed
 
@@ -33,8 +36,7 @@ Modbus Scanner V1 companion.
 * **Stop** cancels an active port scan. Unticking Pro Mode cancels the scan,
   hides the advanced controls, restores the original 720×560 client area and
   shows the preserved ping grid.
-* A subnet change cancels the port scan and resets the TCP view. Port changes
-  reset the view before the next scan.
+* A subnet, port or protocol change cancels the scan and resets the view.
 * The Pro Mode window height grows by 30 logical pixels for the legend and
   scales with DPI.
 
@@ -48,8 +50,11 @@ Modbus Scanner V1 companion.
 
 ### Limits
 
-* One TCP port at a time; no service identification and no Modbus probing.
+* One port and one protocol at a time; no service identification and no Modbus
+  probing.
 * TCP Open only proves that a connection succeeded.
+* UDP Open requires a received reply. UDP Open/Filtered means silence, not proof
+  of open or closed. Windows ICMP delivery behaviour remains to be field-checked.
 * Native Windows GUI, DPI, packet-capture and real-network acceptance remain
   pending.
 

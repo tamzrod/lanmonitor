@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Pro Mode is an optional TCP connect view. It is independent of the ICMP
-// host model: a TCP result never promotes, demotes or otherwise changes a ping
+// Pro Mode is an optional TCP/UDP view. It is independent of the ICMP host
+// model: a transport result never promotes, demotes or otherwise changes a ping
 // record.
 const (
 	proPortDefault = 502
@@ -26,6 +26,29 @@ const (
 	proLegendFontPoints = 9
 )
 
+// portProtocol is the transport used by one Pro Mode scan. The zero value is
+// TCP so older callers and the default UI stay on the original scanner.
+type portProtocol uint8
+
+const (
+	protoTCP portProtocol = iota
+	protoUDP
+)
+
+func (p portProtocol) String() string {
+	if p == protoUDP {
+		return "UDP"
+	}
+	return "TCP"
+}
+
+func protocolFromIndex(idx int) portProtocol {
+	if idx == 1 {
+		return protoUDP
+	}
+	return protoTCP
+}
+
 // portScanState is the state of one address in the Pro Mode grid.
 type portScanState uint8
 
@@ -34,6 +57,7 @@ const (
 	portScanning
 	portOpen
 	portRefused
+	portOpenFiltered
 	portTimeout
 	portCancelled
 	portError
@@ -47,6 +71,8 @@ func (s portScanState) String() string {
 		return "Open"
 	case portRefused:
 		return "Refused"
+	case portOpenFiltered:
+		return "Open/Filtered"
 	case portTimeout:
 		return "Timeout/unreachable"
 	case portCancelled:
@@ -65,6 +91,8 @@ func portStateColor(s portScanState) uintptr {
 		return 0x00459520 // green
 	case portRefused:
 		return 0x000099DD // orange
+	case portOpenFiltered:
+		return 0x0017A0D4 // yellow
 	case portTimeout:
 		return 0x00606060 // dark grey
 	case portScanning:
@@ -79,7 +107,7 @@ func portStateColor(s portScanState) uintptr {
 }
 
 func portStateTextColor(s portScanState) uintptr {
-	if s == portUnscanned {
+	if s == portUnscanned || s == portOpenFiltered {
 		return 0x00000000
 	}
 	return 0x00FFFFFF
@@ -91,13 +119,14 @@ type portScanResult struct {
 }
 
 type portScanCounts struct {
-	Done      int
-	Open      int
-	Refused   int
-	Timeout   int
-	Cancelled int
-	Errors    int
-	Scanning  int
+	Done         int
+	Open         int
+	Refused      int
+	OpenFiltered int
+	Timeout      int
+	Cancelled    int
+	Errors       int
+	Scanning     int
 }
 
 func (c portScanCounts) Unscanned() int {
@@ -111,17 +140,19 @@ func (c portScanCounts) Unscanned() int {
 type portScanSnapshot struct {
 	Canonical string
 	Port      uint16
+	Protocol  portProtocol
 	Session   uint64
 	Results   [hostLast + 1]portScanResult
 	Counts    portScanCounts
 }
 
-// portScanModel owns the TCP results. It is deliberately separate from
+// portScanModel owns Pro Mode results. It is deliberately separate from
 // subnetModel so ICMP state and promotion are never touched by Pro Mode.
 type portScanModel struct {
 	mu        sync.Mutex
 	canonical string
 	port      uint16
+	protocol  portProtocol
 	session   uint64
 	results   [hostLast + 1]portScanResult
 	counts    portScanCounts
@@ -129,30 +160,31 @@ type portScanModel struct {
 
 func newPortScanModel() *portScanModel { return &portScanModel{} }
 
-func (m *portScanModel) resetLocked(canonical string, port uint16) uint64 {
+func (m *portScanModel) resetLocked(canonical string, port uint16, protocol portProtocol) uint64 {
 	m.session++
 	m.canonical = canonical
 	m.port = port
+	m.protocol = protocol
 	m.results = [hostLast + 1]portScanResult{}
 	m.counts = portScanCounts{}
 	return m.session
 }
 
-// Reset starts a new TCP target/session and clears every result.
-func (m *portScanModel) Reset(canonical string, port uint16) uint64 {
+// Reset starts a new target/session and clears every result.
+func (m *portScanModel) Reset(canonical string, port uint16, protocol portProtocol) uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.resetLocked(canonical, port)
+	return m.resetLocked(canonical, port, protocol)
 }
 
-// EnsureTarget resets only when the requested canonical subnet or port differs.
-func (m *portScanModel) EnsureTarget(canonical string, port uint16) uint64 {
+// EnsureTarget resets only when the canonical subnet, port or protocol differs.
+func (m *portScanModel) EnsureTarget(canonical string, port uint16, protocol portProtocol) uint64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.canonical == canonical && m.port == port {
+	if m.canonical == canonical && m.port == port && m.protocol == protocol {
 		return m.session
 	}
-	return m.resetLocked(canonical, port)
+	return m.resetLocked(canonical, port, protocol)
 }
 
 func (m *portScanModel) Session() uint64 {
@@ -161,10 +193,10 @@ func (m *portScanModel) Session() uint64 {
 	return m.session
 }
 
-func (m *portScanModel) Target() (string, uint16, uint64) {
+func (m *portScanModel) Target() (string, uint16, portProtocol, uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.canonical, m.port, m.session
+	return m.canonical, m.port, m.protocol, m.session
 }
 
 // Begin marks one address as scanning. It refuses a stale session or an
@@ -213,6 +245,8 @@ func (m *portScanModel) Finish(session uint64, i int, state portScanState, laten
 		m.counts.Open++
 	case portRefused:
 		m.counts.Refused++
+	case portOpenFiltered:
+		m.counts.OpenFiltered++
 	case portTimeout:
 		m.counts.Timeout++
 	case portCancelled:
@@ -254,6 +288,7 @@ func (m *portScanModel) Snapshot() portScanSnapshot {
 	return portScanSnapshot{
 		Canonical: m.canonical,
 		Port:      m.port,
+		Protocol:  m.protocol,
 		Session:   m.session,
 		Results:   m.results,
 		Counts:    m.counts,
@@ -271,7 +306,7 @@ func (m *portScanModel) Host(i int) portScanResult {
 
 func terminalPortState(s portScanState) bool {
 	switch s {
-	case portOpen, portRefused, portTimeout, portCancelled, portError:
+	case portOpen, portRefused, portOpenFiltered, portTimeout, portCancelled, portError:
 		return true
 	default:
 		return false
@@ -358,16 +393,15 @@ func classifyPortDialError(ctx context.Context, err error) portScanState {
 	return portError
 }
 
-// scanPorts runs the bounded connect scan over the supplied usable-host
-// indices. scanPortSubnet supplies the normal .1-.254 target list.
-func scanPorts(ctx context.Context, base [4]byte, port uint16, session uint64, cfg portScanConfig, dial portDialFunc, model *portScanModel, targets []int, onProgress func()) {
-	if model == nil || model.Session() != session {
+type portProbeFunc func(ctx context.Context, i int) portScanState
+
+// runPortScanPool runs bounded, paced probes over the supplied usable-host
+// indices. TCP and UDP share the worker limit, cancellation and progress rules.
+func runPortScanPool(ctx context.Context, session uint64, cfg portScanConfig, model *portScanModel, targets []int, onProgress func(), probe portProbeFunc) {
+	if model == nil || probe == nil || model.Session() != session {
 		return
 	}
 	cfg = cfg.normalized()
-	if dial == nil {
-		dial = defaultPortDial(cfg)
-	}
 
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -376,7 +410,7 @@ func scanPorts(ctx context.Context, base [4]byte, port uint16, session uint64, c
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				scanPortTarget(ctx, base, port, session, cfg, dial, model, i, onProgress)
+				scanPortTarget(ctx, session, model, i, probe, onProgress)
 			}
 		}()
 	}
@@ -412,42 +446,62 @@ enqueue:
 	}
 }
 
+// scanPorts runs the bounded TCP connect scan over the supplied usable-host
+// indices. scanPortSubnet supplies the normal .1-.254 target list.
+func scanPorts(ctx context.Context, base [4]byte, port uint16, session uint64, cfg portScanConfig, dial portDialFunc, model *portScanModel, targets []int, onProgress func()) {
+	cfg = cfg.normalized()
+	if dial == nil {
+		dial = defaultPortDial(cfg)
+	}
+	runPortScanPool(ctx, session, cfg, model, targets, onProgress, func(ctx context.Context, i int) portScanState {
+		return probeTCP(ctx, base, port, dial, i)
+	})
+}
+
 func scanPortSubnet(ctx context.Context, base [4]byte, port uint16, session uint64, cfg portScanConfig, dial portDialFunc, model *portScanModel, onProgress func()) {
 	scanPorts(ctx, base, port, session, cfg, dial, model, portScanTargets(), onProgress)
 }
 
-func scanPortTarget(ctx context.Context, base [4]byte, port uint16, session uint64, cfg portScanConfig, dial portDialFunc, model *portScanModel, i int, onProgress func()) {
+func probeTCP(ctx context.Context, base [4]byte, port uint16, dial portDialFunc, i int) portScanState {
+	addr := net.JoinHostPort(net.IPv4(base[0], base[1], base[2], byte(i)).String(), strconv.Itoa(int(port)))
+	conn, err := dial(ctx, "tcp", addr)
+	if conn != nil {
+		_ = conn.Close()
+	}
+	return classifyPortDialError(ctx, err)
+}
+
+func scanPortTarget(ctx context.Context, session uint64, model *portScanModel, i int, probe portProbeFunc, onProgress func()) {
 	if i < hostFirst || i > hostLast || ctx.Err() != nil {
 		return
 	}
 	if !model.Begin(session, i) {
 		return
 	}
-	addr := net.JoinHostPort(net.IPv4(base[0], base[1], base[2], byte(i)).String(), strconv.Itoa(int(port)))
 	start := time.Now()
-	conn, err := dial(ctx, "tcp", addr)
+	state := probe(ctx, i)
 	latency := uint32(time.Since(start).Milliseconds())
-	if conn != nil {
-		_ = conn.Close()
-	}
-	state := classifyPortDialError(ctx, err)
 	if model.Finish(session, i, state, latency) && onProgress != nil {
 		onProgress()
 	}
 }
 
-func formatPortStatus(canonical string, i int, port uint16, r portScanResult) string {
+func formatPortStatus(canonical string, i int, port uint16, protocol portProtocol, r portScanResult) string {
 	if canonical == "" {
 		canonical = "(no subnet)"
 	}
-	s := fmt.Sprintf("%s | Host .%d | TCP %d | %s", canonical, i, port, r.State)
+	s := fmt.Sprintf("%s | Host .%d | %s %d | %s", canonical, i, protocol, port, r.State)
 	if r.LatencyMS > 0 {
 		s += fmt.Sprintf(" | %d ms", r.LatencyMS)
 	}
 	return s
 }
 
-func formatPortCounts(c portScanCounts) string {
+func formatPortCounts(protocol portProtocol, c portScanCounts) string {
+	if protocol == protoUDP {
+		return fmt.Sprintf("Open %d | Refused %d | Open/Filtered %d | Timeout %d | Cancelled %d | Error %d | Unscanned %d",
+			c.Open, c.Refused, c.OpenFiltered, c.Timeout, c.Cancelled, c.Errors, c.Unscanned())
+	}
 	return fmt.Sprintf("Open %d | Refused %d | Timeout %d | Cancelled %d | Error %d | Unscanned %d",
 		c.Open, c.Refused, c.Timeout, c.Cancelled, c.Errors, c.Unscanned())
 }
@@ -457,7 +511,7 @@ type portLegendItem struct {
 	State portScanState
 }
 
-var portLegendItems = []portLegendItem{
+var tcpPortLegendItems = []portLegendItem{
 	{"Open", portOpen},
 	{"Refused", portRefused},
 	{"Timeout", portTimeout},
@@ -465,6 +519,23 @@ var portLegendItems = []portLegendItem{
 	{"Scanning", portScanning},
 	{"Cancelled", portCancelled},
 	{"Error", portError},
+}
+
+var udpPortLegendItems = []portLegendItem{
+	{"Open", portOpen},
+	{"Refused", portRefused},
+	{"Open/Filtered", portOpenFiltered},
+	{"Timeout", portTimeout},
+	{"Unscanned", portUnscanned},
+	{"Cancelled", portCancelled},
+	{"Error", portError},
+}
+
+func portLegendItemsFor(protocol portProtocol) []portLegendItem {
+	if protocol == protoUDP {
+		return udpPortLegendItems
+	}
+	return tcpPortLegendItems
 }
 
 func portLegendTop() int {

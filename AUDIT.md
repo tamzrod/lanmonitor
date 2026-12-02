@@ -267,7 +267,7 @@ the release notes and the release evidence.
   pointer comes from Windows and is used only inside the message handler.
 * Releases are not code-signed, so SmartScreen may warn.
 
-## Pro Mode single-port TCP scan review (development candidate)
+## Pro Mode single-port TCP/UDP scan review (development candidate)
 
 ### Scope and isolation
 
@@ -284,12 +284,14 @@ ICMP grid is preserved and is shown again when Pro Mode is unchecked.
 
 * Target is the committed IPv4 `/24`, usable addresses `.1`–`.254`, one port.
   `parseSubnet` still accepts only `/24`; no subnet support was expanded.
-* The TCP port is parsed with the existing `parsePort` (digits only, 1–65535).
-* The scan uses a bounded pool of 32 workers, one `net.Dialer` attempt per
-  address, a 750 ms deadline and an 8 ms start pacing interval.
-* Each successful socket is closed immediately. No bytes are written or read.
-  There is no payload, no Modbus or service probe, no multi-port scan, no
-  polling and no automatic startup scan.
+* The port is parsed with the existing `parsePort` (digits only, 1–65535).
+* The scan uses a bounded pool of 32 workers, a 750 ms deadline and an 8 ms
+  start pacing interval. TCP performs one `net.Dialer` attempt per address. UDP
+  sends one empty datagram per address and waits for a reply or error.
+* Each socket is closed immediately. TCP writes and reads no bytes. UDP writes
+  one empty datagram and reads a reply or error. There is no application
+  payload, no Modbus or service probe, no multi-port scan, no polling and no
+  automatic startup scan.
 * `context.Context` cancellation stops new starts and cancels in-flight dials.
   The scan waits for its workers, then marks every non-terminal address as
   Cancelled.
@@ -303,15 +305,16 @@ ICMP grid is preserved and is shown again when Pro Mode is unchecked.
   Pro Mode off advances or invalidates the session, so late results cannot
   update a newer view. A separate UI sequence number rejects stale completion
   messages.
-* Ping/monitor and TCP work cannot overlap: ticking Pro Mode stops ping first,
-  **Scan** and **Monitor mode** are disabled, **Port Scan** waits for a
-  cancelled ping round to drain, and a subnet change cancels the TCP scan.
+* Ping/monitor and Pro Mode work cannot overlap: ticking Pro Mode stops ping
+  first, **Scan** and **Monitor mode** are disabled, **Port Scan** waits for a
+  cancelled ping round to drain, and a subnet or protocol change cancels the
+  scan.
 
 ### UI and Win32 surface
 
 * **Pro Mode** is a standard `BUTTON` with `BS_AUTOCHECKBOX`, created unchecked.
-  The TCP port label, port `EDIT`, **Port Scan** button and TCP-only hint are
-  hidden at startup with `ShowWindow(SW_HIDE)`.
+  The port label, port `EDIT`, TCP/UDP `COMBOBOX`, **Port Scan** button and
+  protocol legend are hidden at startup with `ShowWindow(SW_HIDE)`.
 * Ticking Pro Mode hides the original hint, shows the advanced controls,
   disables the ping buttons and increases the client height by 30 logical
   pixels for the legend. Unticking reverses this and restores the original
@@ -319,16 +322,16 @@ ICMP grid is preserved and is shown again when Pro Mode is unchecked.
 * The legend and progress strip are painted with the existing `user32`/`gdi32`
   drawing calls (`CreateSolidBrush`, `FillRect`, `SetTextColor`, `DrawTextW`).
   No new statically imported DLL, window class, child window or ABI structure
-  is added. Pro Mode's Go `net` TCP connects load the Windows Winsock system
+  is added. Pro Mode's Go `net` TCP/UDP sockets load the Windows Winsock system
   DLL on demand; no runtime is bundled.
 * `EnableWindow` controls the port edit and Port Scan button. `SetWindowPos` and
   `AdjustWindowRectEx` resize the existing window without changing its frame
   style or creating another window.
-* **Stop** cancels an active TCP scan. Turning Pro Mode off cancels it and
+* **Stop** cancels an active port scan. Turning Pro Mode off cancels it and
   restores the ping view. Closing the window closes the port cancellation
   token.
-* Hover uses the same status line and reports the TCP address, port, state and
-  latency. The TCP and ICMP text paths are separate.
+* Hover uses the same status line and reports the transport address, protocol,
+  port, state and latency. The Pro Mode and ICMP text paths are separate.
 * The right-click client menu and companion resolution are unchanged.
   `TestContextMenuContract` still rejects port-scan wording in that menu because
   Pro Mode is a separate button, not a context-menu action.
@@ -353,7 +356,7 @@ The first Windows field candidate (`lanmonitor.exe`, 2,731,008 bytes, SHA256
 advanced controls, but checking the box revealed nothing.
 
 Root cause: the source contained `setProMode`, `startPortScan`,
-`handlePortScanDone` and the TCP model, but `windowProc` had no `WM_COMMAND`
+`handlePortScanDone` and the transport model, but `windowProc` had no `WM_COMMAND`
 cases for `idProMode`, `idPortScan` or `idProPort`, and no cases for
 `wmPortScanProgress` or `wmPortScanDone`. The native check box changed state, but
 no Pro Mode handler ran. The unreferenced runner was also dead-code-eliminated
@@ -370,3 +373,42 @@ Corrected artifact: `lanmonitor.exe`, 3,177,472 bytes, SHA256
 `8c97d807…`. The size increase is consistent with the TCP runner and Go `net`
 code now being linked instead of eliminated. This is build evidence, not native
 GUI evidence; the Windows click-to-visibility check remains pending.
+
+### Pro Mode UDP extension (development candidate)
+
+The TCP-only Pro Mode was extended with a compact TCP/UDP selector. The
+selector is a `COMBOBOX` with `CBS_DROPDOWNLIST`, visible only in Pro Mode,
+defaulting to TCP. Its `CBN_SELCHANGE` notification cancels an active scan,
+resets the target and clears the old results.
+
+The transport model now stores canonical subnet, port and protocol in one
+session. `EnsureTarget` starts a new session when any of the three changes, so a
+late TCP result cannot update a UDP view and vice versa.
+
+TCP and UDP share the bounded worker pool, 8 ms pacing and context cancellation.
+TCP still performs one connect attempt per address. UDP performs exactly one
+empty datagram send per address, then waits for a reply or an error until the
+750 ms deadline. No protocol payload, retries or service identification is
+used.
+
+UDP classification is deliberately conservative:
+
+* a received datagram is Open, including a zero-length reply;
+* `ECONNREFUSED`/`WSAECONNREFUSED` and `ECONNRESET`/`WSAECONNRESET` are
+  Refused, representing an attributable ICMP port-unreachable or refusal;
+* a read deadline with no error attribution is Open/Filtered, not closed;
+* a dial/write deadline is Timeout;
+* other unreachable/errors are Error.
+
+A context watcher closes the connected UDP socket so **Stop**, protocol change,
+subnet change or window close does not wait for the full read deadline.
+
+Tests cover a local UDP responder, a silent local listener, an unused local port
+(platform-dependent ICMP delivery), UDP cancellation, read/write classification,
+protocol resets and protocol-specific legend/hover/counts. The host suite passes
+with `go test` and `go test -race`; Windows vet and test compilation pass.
+
+Windows Winsock ICMP delivery and packet-capture proof of the single empty
+datagram remain pending native field checks. If Windows suppresses the ICMP
+error, the result stays Open/Filtered rather than being reported as closed. The
+static import table remains `kernel32.dll` only; Winsock is loaded on demand.

@@ -35,7 +35,7 @@ func TestPortScanTargetsCoverUsableSubnet(t *testing.T) {
 
 func TestPortScanModelProgressCountsOnce(t *testing.T) {
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	if !m.Begin(session, 1) {
 		t.Fatal("Begin rejected")
 	}
@@ -54,9 +54,21 @@ func TestPortScanModelProgressCountsOnce(t *testing.T) {
 	}
 }
 
+func TestPortScanModelCountsOpenFiltered(t *testing.T) {
+	m := newPortScanModel()
+	session := m.Reset("192.168.1.0/24", 502, protoUDP)
+	if !m.Begin(session, 1) || !m.Finish(session, 1, portOpenFiltered, 750) {
+		t.Fatal("Open/Filtered result rejected")
+	}
+	snap := m.Snapshot()
+	if snap.Counts.OpenFiltered != 1 || snap.Counts.Done != 1 || snap.Counts.Open != 0 || snap.Counts.Refused != 0 {
+		t.Fatalf("counts = %+v", snap.Counts)
+	}
+}
+
 func TestPortScanModelCancelMarksNonTerminal(t *testing.T) {
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	m.Begin(session, 1)
 	m.Finish(session, 2, portOpen, 5)
 	m.Begin(session, 3)
@@ -77,7 +89,7 @@ func TestPortScanModelCancelMarksNonTerminal(t *testing.T) {
 
 func TestPortScanModelRejectsStaleSession(t *testing.T) {
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	m.Cancel(session)
 	if m.Begin(session, 1) {
 		t.Fatal("Begin accepted stale session")
@@ -90,17 +102,51 @@ func TestPortScanModelRejectsStaleSession(t *testing.T) {
 	}
 }
 
+func TestPortScanModelProtocolChangeResets(t *testing.T) {
+	m := newPortScanModel()
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
+	m.Finish(session, 1, portOpen, 2)
+	next := m.EnsureTarget("192.168.1.0/24", 502, protoUDP)
+	if next == session {
+		t.Fatal("protocol change did not start a new session")
+	}
+	snap := m.Snapshot()
+	if snap.Protocol != protoUDP {
+		t.Fatalf("snapshot protocol = %v, want UDP", snap.Protocol)
+	}
+	if got := m.Host(1).State; got != portUnscanned {
+		t.Fatalf("protocol change state = %v, want unscanned", got)
+	}
+}
+
+func TestProtocolFromIndex(t *testing.T) {
+	tests := []struct {
+		idx  int
+		want portProtocol
+	}{
+		{-1, protoTCP},
+		{0, protoTCP},
+		{1, protoUDP},
+		{2, protoTCP},
+	}
+	for _, tt := range tests {
+		if got := protocolFromIndex(tt.idx); got != tt.want {
+			t.Errorf("protocolFromIndex(%d) = %v, want %v", tt.idx, got, tt.want)
+		}
+	}
+}
+
 func TestPortScanModelEnsureTarget(t *testing.T) {
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	m.Finish(session, 1, portRefused, 2)
-	if got := m.EnsureTarget("192.168.1.0/24", 502); got != session {
+	if got := m.EnsureTarget("192.168.1.0/24", 502, protoTCP); got != session {
 		t.Fatalf("same target session = %d, want %d", got, session)
 	}
 	if got := m.Host(1).State; got != portRefused {
 		t.Fatalf("same target cleared result: %v", got)
 	}
-	next := m.EnsureTarget("192.168.1.0/24", 443)
+	next := m.EnsureTarget("192.168.1.0/24", 443, protoTCP)
 	if next == session {
 		t.Fatal("new port did not start a new session")
 	}
@@ -150,7 +196,7 @@ func TestPortScanLocalListenerAndRefusal(t *testing.T) {
 	cfg := portScanConfig{Workers: 1, Timeout: 200 * time.Millisecond}
 
 	openModel := newPortScanModel()
-	session := openModel.Reset("127.0.0.0/24", port)
+	session := openModel.Reset("127.0.0.0/24", port, protoTCP)
 	scanPorts(context.Background(), [4]byte{127, 0, 0, 0}, port, session, cfg, nil, openModel, []int{1}, nil)
 	if got := openModel.Host(1).State; got != portOpen {
 		t.Fatalf("local listener state = %v, want Open", got)
@@ -158,7 +204,7 @@ func TestPortScanLocalListenerAndRefusal(t *testing.T) {
 	_ = ln.Close()
 
 	refusedModel := newPortScanModel()
-	session = refusedModel.Reset("127.0.0.0/24", port)
+	session = refusedModel.Reset("127.0.0.0/24", port, protoTCP)
 	scanPorts(context.Background(), [4]byte{127, 0, 0, 0}, port, session, cfg, nil, refusedModel, []int{1}, nil)
 	if got := refusedModel.Host(1).State; got != portRefused {
 		t.Fatalf("closed local port state = %v, want Refused", got)
@@ -170,7 +216,7 @@ func TestPortScanTimeoutState(t *testing.T) {
 		return nil, fakeTimeoutError{}
 	}
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	scanPorts(context.Background(), [4]byte{192, 168, 1, 0}, 502, session,
 		portScanConfig{Workers: 1, Timeout: time.Second}, dial, m, []int{1}, nil)
 	if got := m.Host(1).State; got != portTimeout {
@@ -197,7 +243,7 @@ func TestScanPortsConcurrencyBound(t *testing.T) {
 		targets[i] = i + 1
 	}
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	scanPorts(context.Background(), [4]byte{192, 168, 1, 0}, 502, session,
 		portScanConfig{Workers: 4, Timeout: time.Second}, dial, m, targets, nil)
 	if maximum > 4 {
@@ -221,7 +267,7 @@ func TestScanPortsCancellation(t *testing.T) {
 		return nil, ctx.Err()
 	}
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -251,8 +297,8 @@ func TestScanPortsRejectsStaleSession(t *testing.T) {
 		return nil, nil
 	}
 	m := newPortScanModel()
-	old := m.Reset("192.168.1.0/24", 502)
-	m.Reset("192.168.1.0/24", 443)
+	old := m.Reset("192.168.1.0/24", 502, protoTCP)
+	m.Reset("192.168.1.0/24", 443, protoTCP)
 	scanPorts(context.Background(), [4]byte{192, 168, 1, 0}, 502, old,
 		portScanConfig{Workers: 1, Timeout: time.Second}, dial, m, []int{1}, nil)
 	if got := m.Host(1).State; got != portUnscanned {
@@ -266,7 +312,7 @@ func TestScanPortsProgressOnce(t *testing.T) {
 		return nil, syscall.ECONNREFUSED
 	}
 	m := newPortScanModel()
-	session := m.Reset("192.168.1.0/24", 502)
+	session := m.Reset("192.168.1.0/24", 502, protoTCP)
 	targets := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 	scanPorts(context.Background(), [4]byte{192, 168, 1, 0}, 502, session,
 		portScanConfig{Workers: 4, Timeout: time.Second}, dial, m, targets,
@@ -285,7 +331,7 @@ func TestPortScanStateIsolatedFromICMP(t *testing.T) {
 	sm.Observe(r.Session, 5, true, true, 7)
 
 	pm := newPortScanModel()
-	session := pm.Reset("192.168.1.0/24", 502)
+	session := pm.Reset("192.168.1.0/24", 502, protoTCP)
 	pm.Begin(session, 5)
 	pm.Finish(session, 5, portOpen, 3)
 
@@ -346,6 +392,8 @@ func TestProModeWindowDispatchWiring(t *testing.T) {
 		"case idProMode:",
 		"case idPortScan:",
 		"case idProPort:",
+		"case idProProto:",
+		"cbnSelChange",
 		"case wmPortScanProgress:",
 		"case wmPortScanDone:",
 		`stopPortScan("Port scan stopped")`,
@@ -369,7 +417,7 @@ func TestProModeViewTransition(t *testing.T) {
 }
 
 func TestPortStatesUseDistinctColours(t *testing.T) {
-	states := []portScanState{portUnscanned, portScanning, portOpen, portRefused, portTimeout, portCancelled, portError}
+	states := []portScanState{portUnscanned, portScanning, portOpen, portRefused, portOpenFiltered, portTimeout, portCancelled, portError}
 	seen := make(map[uintptr]portScanState, len(states))
 	for _, st := range states {
 		c := portStateColor(st)
@@ -381,10 +429,21 @@ func TestPortStatesUseDistinctColours(t *testing.T) {
 }
 
 func TestPortLegendAndHoverText(t *testing.T) {
-	if len(portLegendItems) == 0 {
-		t.Fatal("empty port legend")
+	if len(portLegendItemsFor(protoTCP)) == 0 {
+		t.Fatal("empty TCP port legend")
 	}
-	for _, item := range portLegendItems {
+	if len(portLegendItemsFor(protoUDP)) == 0 {
+		t.Fatal("empty UDP port legend")
+	}
+	for _, item := range portLegendItemsFor(protoUDP) {
+		if item.State == portOpenFiltered && item.Label != "Open/Filtered" {
+			t.Fatalf("UDP ambiguity label = %q", item.Label)
+		}
+		if item.State.String() == "Closed" || item.Label == "Closed" {
+			t.Fatalf("UDP legend must not call a timeout/refusal closed: %+v", item)
+		}
+	}
+	for _, item := range portLegendItemsFor(protoTCP) {
 		if item.Label == "" {
 			t.Fatalf("empty legend label for %v", item.State)
 		}
@@ -392,13 +451,25 @@ func TestPortLegendAndHoverText(t *testing.T) {
 			t.Fatalf("legend must not call a timeout/refusal closed: %+v", item)
 		}
 	}
-	status := formatPortStatus("192.168.1.0/24", 10, 502, portScanResult{State: portOpen, LatencyMS: 12})
+	status := formatPortStatus("192.168.1.0/24", 10, 502, protoTCP, portScanResult{State: portOpen, LatencyMS: 12})
 	for _, want := range []string{"192.168.1.0/24", "Host .10", "TCP 502", "Open", "12 ms"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("hover status %q missing %q", status, want)
 		}
 	}
-	if got := formatPortStatus("192.168.1.0/24", 10, 502, portScanResult{State: portTimeout}); strings.Contains(got, "Closed") {
+	if got := formatPortStatus("192.168.1.0/24", 10, 502, protoTCP, portScanResult{State: portTimeout}); strings.Contains(got, "Closed") {
 		t.Fatalf("timeout hover claims closed: %q", got)
+	}
+	udpStatus := formatPortStatus("192.168.1.0/24", 10, 502, protoUDP, portScanResult{State: portOpenFiltered})
+	for _, want := range []string{"UDP 502", "Open/Filtered"} {
+		if !strings.Contains(udpStatus, want) {
+			t.Fatalf("UDP hover %q missing %q", udpStatus, want)
+		}
+	}
+	udpCounts := formatPortCounts(protoUDP, portScanCounts{OpenFiltered: 2})
+	for _, want := range []string{"Open/Filtered 2", "Unscanned"} {
+		if !strings.Contains(udpCounts, want) {
+			t.Fatalf("UDP counts %q missing %q", udpCounts, want)
+		}
 	}
 }

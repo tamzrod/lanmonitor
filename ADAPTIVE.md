@@ -105,9 +105,10 @@ that was demoted during the round is not updated by it.
 | `<subnet> \| Host .<n> \| <state> \| <rtt> ms \| Promoted` | Hover over a cell |
 | `Pro Mode - no subnet selected` | Pro Mode is on but no committed subnet exists |
 | `Port scan <subnet> TCP <port> - <n> / 254` | A Pro Mode TCP scan is running |
-| `Port scan complete - Open <n> \| Refused <n> \| Timeout <n> ...` | A Pro Mode TCP scan finished |
-| `Port scan stopped` / `Port scan cancelled ...` | **Stop** or Pro Mode off cancelled the TCP scan |
-| `<subnet> \| Host .<n> \| TCP <port> \| <state> \| <rtt> ms` | Hover over a Pro Mode cell |
+| `Port scan <subnet> UDP <port> - <n> / 254` | A Pro Mode UDP scan is running |
+| `Port scan complete - Open <n> \| Refused <n> \| Timeout <n> ...` | A Pro Mode scan finished |
+| `Port scan stopped` / `Port scan cancelled ...` | **Stop**, protocol change or Pro Mode off cancelled the scan |
+| `<subnet> \| Host .<n> \| TCP/UDP <port> \| <state> \| <rtt> ms` | Hover over a Pro Mode cell |
 
 Hover text is only a report; it does not change monitoring state.
 
@@ -150,22 +151,26 @@ not required to change networks.
 
 ## Pro Mode is not monitoring
 
-Pro Mode is a separate manual TCP connect view. It never changes the ICMP host
+Pro Mode is a separate manual TCP/UDP view. It never changes the ICMP host
 records, promotion flags, demotion counters or monitoring timers.
 
 * Ticking **Pro Mode** stops any ping/monitor round first and leaves monitoring
   off. It sends no network traffic by itself.
 * **Scan** and **Monitor mode** are disabled while Pro Mode is on. **Port Scan**
-  waits until any cancelled ping round has drained, so ping and TCP operations
-  cannot overlap.
+  waits until any cancelled ping round has drained, so ping and Pro Mode
+  operations cannot overlap.
+* The compact TCP/UDP selector is visible only in Pro Mode and defaults to TCP.
+  Changing it cancels an active scan and clears the old results.
 * **Stop** cancels a running port scan. Unticking **Pro Mode** cancels the scan,
-  hides the TCP controls and restores the preserved ping grid.
-* A committed subnet change cancels the port scan and clears the TCP view.
-* The TCP model carries its own session number, so late results from an old
-  subnet or port are rejected.
-* A TCP result is Open, Refused, Timeout/unreachable, Cancelled, Error or Not
-  scanned. Open means only that a TCP connection succeeded; it is not a Modbus
-  or service confirmation. A timeout is never labelled closed.
+  hides the advanced controls and restores the preserved ping grid.
+* A committed subnet or port change cancels the port scan and clears the view.
+* The transport model carries protocol and a session number, so late results
+  from an old subnet, port or protocol are rejected.
+* TCP results are Open, Refused, Timeout/unreachable, Cancelled, Error or Not
+  scanned. Open means only that a TCP connection succeeded.
+* UDP sends one empty datagram and waits for a reply. Open means a reply arrived;
+  Refused means an attributable ICMP refusal; Open/Filtered means silence and is
+  ambiguous; other errors are distinct. Silence is never labelled closed.
 
 See [PRO-MODE.md](PRO-MODE.md) for the algorithm, state colours, limits and test
 plan.

@@ -309,37 +309,46 @@ capture running where noted.
 
 Startup and visibility
 
-- Launch `lanmonitor.exe`: **Pro Mode** is unticked, the TCP port edit, **Port
-  Scan** and the Pro Mode legend are not visible, and the original compact
-  layout is unchanged.
-- No ICMP or TCP traffic appears before **Scan**, **Monitor mode** or **Port
-  Scan**.
+- Launch `lanmonitor.exe`: **Pro Mode** is unticked, the port edit, TCP/UDP
+  selector, **Port Scan** and the Pro Mode legend are not visible, and the
+  original compact layout is unchanged.
+- No ICMP, TCP or UDP traffic appears before **Scan**, **Monitor mode** or
+  **Port Scan**.
 - Tick **Pro Mode**: any running ping/monitor stops, **Scan** and **Monitor
-  mode** become disabled, the TCP port field shows `502`, **Port Scan** appears,
-  the grid switches to the TCP view and the legend/progress strip appears.
+  mode** become disabled, the port field shows `502`, the protocol selector
+  shows `TCP`, **Port Scan** appears, the grid switches to the transport view
+  and the legend/progress strip appears.
 - Untick **Pro Mode**: a running port scan stops, the advanced controls
   disappear, the window returns to its original height and the previous ping
   grid is visible again. **Scan** and **Monitor mode** work again.
 
 Port validation and scanning
 
-- Reject `0`, `65536`, `-1`, empty and non-numeric TCP port values; accept `1`,
+- Reject `0`, `65536`, `-1`, empty and non-numeric port values; accept `1`,
   `502` and `65535`.
-- With a local listener on the selected `/24`, its cell becomes Open; a closed
-  local port becomes Refused. A silent address becomes Timeout/unreachable, not
-  Closed.
-- Confirm a host that does not answer ICMP can still become Open when it accepts
-  the selected TCP port.
+- TCP: with a local listener on the selected `/24`, its cell becomes Open; a
+  closed local port becomes Refused. A silent address becomes
+  Timeout/unreachable, not Closed.
+- UDP: with a local responder, its cell becomes Open. A silent bound listener
+  becomes Open/Filtered, not Open and not Closed. An unused local port may become
+  Refused or Open/Filtered depending on Windows ICMP delivery; it must never
+  become Open.
+- Confirm a host that does not answer ICMP can still become Open when it
+  accepts the selected TCP port or replies to the UDP probe.
 - Confirm the scan covers `.1`–`.254` once each and the progress reaches
   `254 / 254`.
-- Confirm no payload is sent: the capture shows TCP handshakes only, no Modbus,
-  HTTP or other application bytes.
+- Confirm TCP sends no payload: the capture shows TCP handshakes only, no
+  Modbus, HTTP or other application bytes.
+- Confirm UDP sends exactly one empty datagram per usable address, with no
+  protocol-specific payload and no retries.
 - Confirm only the selected port is contacted.
 - Press **Stop** during a scan: new connects stop, in-flight/unstarted addresses
   become Cancelled, the port controls re-enable and no late result appears.
 - Untick **Pro Mode** during a scan: the scan stops and the ping view returns.
-- Change the committed subnet during a scan: the scan stops and the TCP grid
-  resets for the new subnet.
+- Change the committed subnet during a scan: the scan stops and the transport
+  grid resets for the new subnet.
+- Change the protocol while a scan is active: the scan stops, the old results
+  clear and the legend switches to the new protocol.
 - Start **Port Scan** while a cancelled ping round is still draining: it waits
   or reports that the ping round is still stopping; it never overlaps.
 - Confirm the companion **Modbus TCP Scanner** right-click action still launches
@@ -347,8 +356,9 @@ Port validation and scanning
 
 Display
 
-- Hover Open, Refused, Timeout, Cancelled and Not scanned cells: the status line
-  shows the address, TCP port, state and latency where available.
+- Hover Open, Refused, Open/Filtered, Timeout, Cancelled and Not scanned cells:
+  the status line shows the address, protocol, port, state and latency where
+  available.
 - Check the legend colours and progress at 100 %, 150 % and 200 % scaling.
 - Resize/minimise/maximise and confirm the grid, legend and controls remain
   legible. The main window is fixed-size apart from the Pro Mode height change.
@@ -359,10 +369,12 @@ The Pro Mode development candidate was verified on a Linux build host with Go
 1.27.4; native Windows GUI acceptance is still pending.
 
 * Root tests cover port validation/default 502, `.1`–`.254` target coverage,
-  local listener Open, closed local port Refused, simulated timeout,
-  cancellation, stale-session rejection, concurrency bounds, one-time progress,
-  ICMP/TCP state isolation, Pro Mode default/visibility, on/off view
-  transitions, dispatch wiring, legend colours and hover formatting.
+  local TCP listener Open, closed local TCP port Refused, simulated TCP timeout,
+  local UDP responder Open, silent UDP listener Open/Filtered, platform-dependent
+  unused UDP port handling, UDP cancellation, TCP/UDP classification, protocol
+  switching/reset, stale-session rejection, concurrency bounds, one-time
+  progress, ICMP/transport state isolation, Pro Mode default/visibility, on/off
+  view transitions, dispatch wiring, legend colours and hover formatting.
 * `go test ./...`, `go test -race ./...`, `go vet ./...` and
   `GOOS=windows GOARCH=amd64 go vet ./...` passed.
 * The Windows ABI test binary compiled.
@@ -372,12 +384,12 @@ The Pro Mode development candidate was verified on a Linux build host with Go
 
 | Artifact | Subsystem | Size | SHA256 |
 | --- | --- | --- | --- |
-| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 3,177,472 bytes | `8c97d80715338358a09d572027d35f0be40344cd696da7f7083673d6cbda3dfd` |
+| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 3,197,952 bytes | `20ccbefdf97c8d9bd210b2c88c2d576f63d12075b21a89fffb6924c7969bb49b` |
 | `modbus-scanner.exe` | PE32+ AMD64 GUI (2) | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
 | `modbus-scanner-console.exe` | PE32+ AMD64 console (3) | 2,662,912 bytes | `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d` |
 
 Both GUI artifacts import only `kernel32.dll` at load time. Pro Mode's Go `net`
-TCP connects load the Windows Winsock system DLL on demand; no runtime is
+TCP/UDP sockets load the Windows Winsock system DLL on demand; no runtime is
 bundled. `lanmonitor.exe` passes `cmd/verify-pe`; the scanner artifacts pass the
 scanner's `verify-pe`.
 The scanner hashes match the corrected V1 evidence because the scanner source
@@ -391,9 +403,11 @@ The size increase is expected. Native click-to-visibility evidence is still
 pending.
 
 Native Windows checks still pending: Pro Mode visibility and height change,
-DPI/resize, real TCP Open/Refused/Timeout behaviour, cancellation against a slow
-dial, no-payload capture, ICMP-silent hosts, and the companion launch beside the
-candidate.
+DPI/resize, real TCP Open/Refused/Timeout behaviour, UDP
+Open/Refused/Open-Filtered behaviour, Winsock ICMP delivery, cancellation
+against a slow
+dial/read, empty-datagram capture, ICMP-silent hosts, protocol switching and the
+companion launch beside the candidate.
 
 ## Verification performed for v3
 

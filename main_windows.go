@@ -128,6 +128,7 @@ const (
 	idProMode  = 14
 	idProPort  = 15
 	idPortScan = 16
+	idProProto = 17
 
 	idAbout       = 200
 	idAboutOK     = 1
@@ -164,6 +165,7 @@ const (
 	cbGetCurSel     = 0x0147
 	cbResetContent  = 0x014B
 	cbSetCurSel     = 0x014E
+	cbnSelChange    = 1
 	cbnDropdown     = 7
 	cbnSelEndOk     = 9
 	cbnSelEndCancel = 10
@@ -225,8 +227,8 @@ var (
 	proModeCheck    uintptr
 	proPortLabel    uintptr
 	proPortEdit     uintptr
+	proProtoCombo   uintptr
 	proPortScanBtn  uintptr
-	proHint         uintptr
 	proMode         bool
 	portScanActive  bool
 	portScanSeq     uint64
@@ -1093,7 +1095,7 @@ func paintHostCells(hdc uintptr) {
 }
 
 func paintPortCells(hdc uintptr) {
-	var brushes [7]uintptr
+	var brushes [8]uintptr
 	for st := range brushes {
 		brushes[st] = call(gdi32, "CreateSolidBrush", portStateColor(portScanState(st)))
 		defer call(gdi32, "DeleteObject", brushes[st])
@@ -1125,7 +1127,7 @@ func drawPortLegend(hdc uintptr) {
 
 	x := px(12)
 	y := px(portLegendTop())
-	for _, item := range portLegendItems {
+	for _, item := range portLegendItemsFor(snapshot.Protocol) {
 		br := call(gdi32, "CreateSolidBrush", portStateColor(item.State))
 		r := rect{int32(x), int32(y + px(6)), int32(x + px(10)), int32(y + px(16))}
 		call(user32, "FillRect", hdc, unsafe.Pointer(&r), br)
@@ -1138,7 +1140,7 @@ func drawPortLegend(hdc uintptr) {
 	}
 
 	progress := fmt.Sprintf("%d / %d", snapshot.Counts.Done, hostLast)
-	pr := rect{int32(px(560)), int32(y), int32(px(clientWidth - 12)), int32(y + px(20))}
+	pr := rect{int32(px(630)), int32(y), int32(px(clientWidth - 12)), int32(y + px(20))}
 	call(user32, "DrawTextW", hdc, progress, len(progress), unsafe.Pointer(&pr), uintptr(dtLegend|dtRight))
 	if oldFont != 0 {
 		call(gdi32, "SelectObject", hdc, oldFont)
@@ -1153,8 +1155,8 @@ func handleMouseMove(l uintptr) {
 		return
 	}
 	if proMode {
-		canonical, port, _ := portScan.Target()
-		setStatus(formatPortStatus(canonical, i, port, portScan.Host(i)))
+		canonical, port, protocol, _ := portScan.Target()
+		setStatus(formatPortStatus(canonical, i, port, protocol, portScan.Host(i)))
 		return
 	}
 	_, canonical, _, _ := subnet.Model().Current()
@@ -1222,6 +1224,26 @@ func portOrDefault() uint16 {
 	return p
 }
 
+func selectedPortProtocol() portProtocol {
+	if proProtoCombo == 0 {
+		return protoTCP
+	}
+	idx := int(call(user32, "SendMessageW", proProtoCombo, uintptr(cbGetCurSel), uintptr(0), uintptr(0)))
+	return protocolFromIndex(idx)
+}
+
+func switchPortProtocol() {
+	if !proMode {
+		return
+	}
+	if portScanActive {
+		stopPortScan("Port scan cancelled - protocol changed")
+	}
+	ensurePortTarget()
+	updateProStatus()
+	call(user32, "InvalidateRect", mainWindow, unsafe.Pointer(nil), uintptr(1))
+}
+
 func resizeClientHeight(height int) {
 	if mainWindow == 0 {
 		return
@@ -1259,7 +1281,7 @@ func setAdvancedControlsVisible(visible bool) {
 	if visible {
 		state = swShow
 	}
-	for _, h := range []uintptr{proPortLabel, proPortEdit, proPortScanBtn, proHint} {
+	for _, h := range []uintptr{proPortLabel, proPortEdit, proProtoCombo, proPortScanBtn} {
 		if h != 0 {
 			call(user32, "ShowWindow", h, state)
 		}
@@ -1276,20 +1298,20 @@ func ensurePortTarget() {
 	if !ok {
 		canonical = ""
 	}
-	portScan.EnsureTarget(canonical, portOrDefault())
+	portScan.EnsureTarget(canonical, portOrDefault(), selectedPortProtocol())
 }
 
 func updateProStatus() {
 	snap := portScan.Snapshot()
 	if portScanActive {
-		setStatus(fmt.Sprintf("Port scan %s TCP %d - %d / %d", displaySubnet(snap.Canonical), snap.Port, snap.Counts.Done, hostLast))
+		setStatus(fmt.Sprintf("Port scan %s %s %d - %d / %d", displaySubnet(snap.Canonical), snap.Protocol, snap.Port, snap.Counts.Done, hostLast))
 		return
 	}
 	if snap.Canonical == "" {
 		setStatus("Pro Mode - no subnet selected")
 		return
 	}
-	setStatus(fmt.Sprintf("%s TCP %d | %s", snap.Canonical, snap.Port, formatPortCounts(snap.Counts)))
+	setStatus(fmt.Sprintf("%s %s %d | %s", snap.Canonical, snap.Protocol, snap.Port, formatPortCounts(snap.Protocol, snap.Counts)))
 }
 
 func displaySubnet(canonical string) string {
@@ -1355,15 +1377,16 @@ func startPortScan() {
 		return
 	}
 
+	protocol := selectedPortProtocol()
 	portScanActive = true
 	portScanSeq++
-	session := portScan.Reset(canonical, port)
+	session := portScan.Reset(canonical, port, protocol)
 	setPortScanBusy(true)
-	setStatus(fmt.Sprintf("Port scan %s TCP %d - 0 / %d", canonical, port, hostLast))
-	go runPortScanUI(base, port, session, portScanSeq, currentPortToken())
+	setStatus(fmt.Sprintf("Port scan %s %s %d - 0 / %d", canonical, protocol, port, hostLast))
+	go runPortScanUI(base, port, protocol, session, portScanSeq, currentPortToken())
 }
 
-func runPortScanUI(base [4]byte, port uint16, session, seq uint64, token chan struct{}) {
+func runPortScanUI(base [4]byte, port uint16, protocol portProtocol, session, seq uint64, token chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -1373,9 +1396,14 @@ func runPortScanUI(base [4]byte, port uint16, session, seq uint64, token chan st
 		case <-ctx.Done():
 		}
 	}()
-	scanPortSubnet(ctx, base, port, session, defaultPortScanConfig(), nil, portScan, func() {
+	progress := func() {
 		call(user32, "PostMessageW", mainWindow, uintptr(wmPortScanProgress), uintptr(0), uintptr(0))
-	})
+	}
+	if protocol == protoUDP {
+		scanUDPPortSubnet(ctx, base, port, session, defaultPortScanConfig(), portScan, progress)
+	} else {
+		scanPortSubnet(ctx, base, port, session, defaultPortScanConfig(), nil, portScan, progress)
+	}
 	code := uintptr(portScanDone)
 	if ctx.Err() != nil {
 		code |= roundCancelled
@@ -1390,7 +1418,7 @@ func stopPortScan(reason string) {
 	portScanActive = false
 	portScanSeq++
 	cancelPortRounds()
-	_, _, session := portScan.Target()
+	_, _, _, session := portScan.Target()
 	portScan.Cancel(session)
 	setPortScanBusy(false)
 	setStatus(reason)
@@ -1407,7 +1435,7 @@ func handlePortScanDone(hwnd, code, seq uintptr) {
 		setStatus("Port scan cancelled")
 	} else {
 		snap := portScan.Snapshot()
-		setStatus(fmt.Sprintf("Port scan complete - %s", formatPortCounts(snap.Counts)))
+		setStatus(fmt.Sprintf("Port scan complete - %s", formatPortCounts(snap.Protocol, snap.Counts)))
 	}
 	call(user32, "InvalidateRect", hwnd, unsafe.Pointer(nil), uintptr(1))
 }
@@ -1508,10 +1536,14 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 					if !ok {
 						canonical = ""
 					}
-					portScan.EnsureTarget(canonical, port)
+					portScan.EnsureTarget(canonical, port, selectedPortProtocol())
 					updateProStatus()
 					call(user32, "InvalidateRect", hwnd, unsafe.Pointer(nil), uintptr(1))
 				}
+			}
+		case idProProto:
+			if uint32(w)>>16 == cbnSelChange && proMode {
+				switchPortProtocol()
 			}
 		case idSubnet:
 			if !comboUpdating {
@@ -1790,10 +1822,13 @@ func main() {
 	monitorCheck = createControl("BUTTON", "Monitor mode", bsAutoCheckBox, 12, 46, 170, 26, idMonitor)
 	hintControl = createControl("STATIC", "Select or type a /24 | 15 s / 1 s", 0, 190, 48, 320, 24, idHint)
 	proModeCheck = createControl("BUTTON", "Pro Mode", bsAutoCheckBox, 620, 46, 90, 26, idProMode)
-	proPortLabel = createControl("STATIC", "TCP port", 0, 190, 48, 60, 24, 0)
+	proPortLabel = createControl("STATIC", "Port", 0, 190, 48, 60, 24, 0)
 	proPortEdit = createControl("EDIT", "502", wsBorder|esNumber|wsTabStop, 254, 46, 60, 26, idProPort)
 	proPortScanBtn = createControl("BUTTON", "Port Scan", 0, 320, 46, 90, 26, idPortScan)
-	proHint = createControl("STATIC", "", 0, 416, 48, 196, 24, 0)
+	proProtoCombo = createControl("COMBOBOX", "", cbsDropDownList|wsTabStop|wsVScroll, 416, 46, 70, 200, idProProto)
+	call(user32, "SendMessageW", proProtoCombo, uintptr(cbAddString), uintptr(0), "TCP")
+	call(user32, "SendMessageW", proProtoCombo, uintptr(cbAddString), uintptr(0), "UDP")
+	call(user32, "SendMessageW", proProtoCombo, uintptr(cbSetCurSel), uintptr(0), uintptr(0))
 	setAdvancedControlsVisible(false)
 	statusLine = createControl("STATIC", "Ready - monitoring off", 0, 12, 78, clientWidth-30, 20, idStatus)
 	currentStatus = "Ready - monitoring off"
