@@ -48,7 +48,7 @@ V1 is a field candidate. Automated evidence on 2026-12-02: 93 test functions
 pass on the Linux host, the race detector passes, the Windows test binary
 compiles, `go vet` passes on both host and Windows, and both GUI and console
 AMD64 PE32+ artifacts pass `cmd/verify-pe`. The GUI artifact is 2,662,912 bytes
-with SHA256 `be11ff9d5070a015b4a777eba7c6d92cca6de6ca50bb846f5f38e67ec497d052`.
+with SHA256 `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07`.
 
 Native Windows GUI, DPI, splitter dragging, list-view sorting, painting and
 real-device acceptance is pending and must not be claimed until it is actually

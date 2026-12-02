@@ -14,7 +14,7 @@ Run from this directory:
 
 ```sh
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
+  go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
 ```
 
 The output is written beside the LAN Monitor executable at the repository root.
@@ -23,12 +23,13 @@ The output is written beside the LAN Monitor executable at the repository root.
 
 ```powershell
 $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
+go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
 ```
 
-`-trimpath` removes local paths, `-s -w` strips symbols and DWARF, and
-`-H=windowsgui` marks the PE subsystem as GUI so Windows does not open a console
-window.
+`-buildvcs=false` keeps the binary reproducible without embedded VCS
+revision/dirty state, `-trimpath` removes local paths, `-s -w` strips symbols and
+DWARF, and `-H=windowsgui` marks the PE subsystem as GUI so Windows does not
+open a console window.
 
 PowerShell rebuild and check sequence from `modbus-scanner/`:
 
@@ -37,8 +38,8 @@ $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
 go test ./...
 go vet ./...
 go test -c -o modbus-scanner.test.exe .
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
-go build -trimpath -ldflags="-s -w" -o ..\modbus-scanner-console.exe .
+go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
+go build -buildvcs=false -trimpath -ldflags="-s -w" -o ..\modbus-scanner-console.exe .
 go run ./cmd/verify-pe ..\modbus-scanner.exe
 go run ./cmd/verify-pe -console ..\modbus-scanner-console.exe
 Get-FileHash ..\modbus-scanner.exe -Algorithm SHA256
@@ -55,7 +56,7 @@ the Go runtime can print diagnostics and panics to it:
 
 ```sh
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
+  go build -buildvcs=false -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
 ```
 
 The console build is for diagnosis only. It is not the release artifact.
@@ -89,7 +90,7 @@ go test ./...
 go test -race ./...
 GOOS=windows GOARCH=amd64 go vet ./...
 GOOS=windows GOARCH=amd64 go test -c -o /dev/null .
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
 go run ./cmd/verify-pe ../modbus-scanner.exe
 sha256sum ../modbus-scanner.exe
 ```
@@ -136,9 +137,9 @@ pending.
 
 ```text
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
+  go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
+  go build -buildvcs=false -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
 go run ./cmd/verify-pe ../modbus-scanner.exe
 go run ./cmd/verify-pe -console ../modbus-scanner-console.exe
 ```
@@ -147,10 +148,10 @@ Observed results:
 
 | Artifact | Subsystem | Size | SHA256 |
 | --- | --- | --- | --- |
-| `modbus-scanner.exe` | Windows GUI (2) | 2,662,912 bytes | `be11ff9d5070a015b4a777eba7c6d92cca6de6ca50bb846f5f38e67ec497d052` |
-| `modbus-scanner-console.exe` | Windows console (3) | 2,662,912 bytes | `9afee106e1c5ace9ef3be027d02d6955d6219306475e51498624001a4e569ee7` |
+| `modbus-scanner.exe` | Windows GUI (2) | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
+| `modbus-scanner-console.exe` | Windows console (3) | 2,662,912 bytes | `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d` |
 
-Both artifacts report PE32+ AMD64, `CGO_ENABLED=0`, `-trimpath=true`, and only
+Both artifacts report PE32+ AMD64, `CGO_ENABLED=0`, `-buildvcs=false`, `-trimpath=true`, and only
 `kernel32.dll` in the PE import table. `user32.dll`, `gdi32.dll` and
 `comctl32.dll` are resolved at runtime with `NewLazyDLL`.
 

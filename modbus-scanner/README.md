@@ -60,14 +60,14 @@ The scanner has its own Go module. From `modbus-scanner/`:
 
 ```sh
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
+  go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
 ```
 
 A console diagnostic build omits `-H=windowsgui`:
 
 ```sh
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
+  go build -buildvcs=false -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
 ```
 
 See [BUILD.md](BUILD.md) for verification, checksums and the diagnostic build.

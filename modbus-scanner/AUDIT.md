@@ -112,16 +112,16 @@ Performed on 2026-12-02 with Go 1.27.4:
   passed.
 * `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` compiled the Windows
   test binary, including the ABI checks.
-* GUI and console artifacts were cross-built with `-trimpath`,
+* GUI and console artifacts were cross-built with `-buildvcs=false`, `-trimpath`,
   `CGO_ENABLED=0` and `-s -w`; the GUI build also used `-H=windowsgui`.
 * `cmd/verify-pe` confirmed PE32+ AMD64, subsystem 2 for the GUI build and
   subsystem 3 for the console build.
 * The PE import table contains only `kernel32.dll`; the other system DLLs are
   loaded lazily at runtime.
 * GUI artifact: 2,662,912 bytes, SHA256
-  `be11ff9d5070a015b4a777eba7c6d92cca6de6ca50bb846f5f38e67ec497d052`.
+  `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07`.
 * Console artifact: 2,662,912 bytes, SHA256
-  `9afee106e1c5ace9ef3be027d02d6955d6219306475e51498624001a4e569ee7`.
+  `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d`.
 
 Native Windows GUI, DPI, list-view, painting and real-device acceptance is
 **pending** and is not claimed here.
