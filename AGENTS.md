@@ -1,3 +1,8 @@
+# Operation CWAL — Pro Mode visibility field-test correction
+
+Active mandate: work only on modbus-scanner-v1 at latest remote head. Operator Windows field test: Pro Mode OFF at startup passed; checking Pro Mode reveals nothing. Investigate before changing code. Verify build provenance and actual source filename/build constraints, checkbox notification and checked state, WM_COMMAND IDs, ShowWindow visibility, parent/layout bounds, clipping, z-order, repaint and DPI. Establish root cause with evidence; minimally fix so checking reveals editable TCP port default 502 and Port Scan immediately, unchecking hides both and restores ping layout. Preserve existing scan engine, cancellation, separate TCP state and Modbus companion. Add regression tests for event-to-visibility/layout transitions; distinguish model tests from actual Win32 GUI evidence. Run both modules tests/race/vet and Windows cross-builds; provide exact SHA, hashes and PowerShell rebuild commands. Document field failure and correction in PRO-MODE.md and AUDIT.md. Native Windows acceptance remains pending unless actually executed. Commit/push only this branch; no merge/tag/release. STOP at AWAITING_HUMAN_APPROVAL.
+
+## Historical mandates — regression baseline only, do not execute again
 # Operation CWAL — LAN Monitor Pro Mode / Single-Port Subnet Scanner
 
 When the operator types "Operation CWAL", execute only this active mandate on modbus-scanner-v1, from latest remote head. Prior Modbus correction pass 01–03 is implemented per VERSION-1.md; preserve it, do not repeat it. Native Windows field acceptance remains pending.
