@@ -1793,7 +1793,7 @@ func main() {
 	proPortLabel = createControl("STATIC", "TCP port", 0, 190, 48, 60, 24, 0)
 	proPortEdit = createControl("EDIT", "502", wsBorder|esNumber|wsTabStop, 254, 46, 60, 26, idProPort)
 	proPortScanBtn = createControl("BUTTON", "Port Scan", 0, 320, 46, 90, 26, idPortScan)
-	proHint = createControl("STATIC", "TCP connect only - not Modbus", 0, 416, 48, 196, 24, 0)
+	proHint = createControl("STATIC", "", 0, 416, 48, 196, 24, 0)
 	setAdvancedControlsVisible(false)
 	statusLine = createControl("STATIC", "Ready - monitoring off", 0, 12, 78, clientWidth-30, 20, idStatus)
 	currentStatus = "Ready - monitoring off"
