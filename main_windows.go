@@ -1304,27 +1304,25 @@ func setProMode(hwnd uintptr) {
 	if on == proMode {
 		return
 	}
-	if on {
+	view := proModeViewFor(on)
+	if view.Active {
 		if monitoring || discoveryBusy || activeBusy {
 			stopAll(hwnd)
 		}
-		proMode = true
 		call(user32, "ShowWindow", hintControl, uintptr(swHide))
-		setAdvancedControlsVisible(true)
-		call(user32, "EnableWindow", scanBtn, 0)
-		call(user32, "EnableWindow", monitorCheck, 0)
-		resizeClientHeight(proModeClientHeight(true))
-		ensurePortTarget()
-		updateProStatus()
 	} else {
 		stopPortScan("Port scan cancelled - Pro Mode off")
-		proMode = false
-		setAdvancedControlsVisible(false)
 		call(user32, "ShowWindow", hintControl, uintptr(swShow))
-		call(user32, "EnableWindow", scanBtn, 1)
-		call(user32, "EnableWindow", monitorCheck, 1)
-		resizeClientHeight(proModeClientHeight(false))
 		setStatus("Pro Mode off - ping view")
+	}
+	proMode = view.Active
+	setAdvancedControlsVisible(view.AdvancedVisible)
+	call(user32, "EnableWindow", scanBtn, boolFlag(view.PingEnabled))
+	call(user32, "EnableWindow", monitorCheck, boolFlag(view.PingEnabled))
+	resizeClientHeight(view.ClientHeight)
+	if view.Active {
+		ensurePortTarget()
+		updateProStatus()
 	}
 	call(user32, "InvalidateRect", hwnd, unsafe.Pointer(nil), uintptr(1))
 }
@@ -1480,15 +1478,41 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 	case wmCommand:
 		switch int(w & 0xffff) {
 		case idScan:
+			if proMode {
+				setStatus("Turn off Pro Mode for ping Scan")
+				break
+			}
 			if r := commitPendingSubnet(); r.Err != nil {
 				setStatus(r.Err.Error())
 			} else {
 				startDiscovery()
 			}
 		case idStop:
-			stopAll(hwnd)
+			if portScanActive {
+				stopPortScan("Port scan stopped")
+			} else if proMode {
+				setStatus("No port scan running")
+			} else {
+				stopAll(hwnd)
+			}
 		case idMonitor:
 			setMonitoring(hwnd)
+		case idProMode:
+			setProMode(hwnd)
+		case idPortScan:
+			startPortScan()
+		case idProPort:
+			if uint32(w)>>16 == enChange && proMode && !portScanActive {
+				if port, err := portEditValue(); err == nil {
+					_, canonical, _, ok := subnet.Model().Current()
+					if !ok {
+						canonical = ""
+					}
+					portScan.EnsureTarget(canonical, port)
+					updateProStatus()
+					call(user32, "InvalidateRect", hwnd, unsafe.Pointer(nil), uintptr(1))
+				}
+			}
 		case idSubnet:
 			if !comboUpdating {
 				// The selected CIDR is captured here, while the control still
@@ -1512,7 +1536,7 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case wmTimer:
-		if !monitoring {
+		if proMode || !monitoring {
 			return 0
 		}
 		switch w {
@@ -1534,6 +1558,15 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 		return 0
 	case wmRoundDone:
 		handleRoundDone(hwnd, w, l)
+		return 0
+	case wmPortScanProgress:
+		if portScanActive {
+			updateProStatus()
+			call(user32, "InvalidateRect", hwnd, unsafe.Pointer(nil), uintptr(0))
+		}
+		return 0
+	case wmPortScanDone:
+		handlePortScanDone(hwnd, w, l)
 		return 0
 	case wmComboCommit:
 		commitSelectedNetwork()

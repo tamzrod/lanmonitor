@@ -361,8 +361,8 @@ The Pro Mode development candidate was verified on a Linux build host with Go
 * Root tests cover port validation/default 502, `.1`–`.254` target coverage,
   local listener Open, closed local port Refused, simulated timeout,
   cancellation, stale-session rejection, concurrency bounds, one-time progress,
-  ICMP/TCP state isolation, Pro Mode default/visibility, legend colours and
-  hover formatting.
+  ICMP/TCP state isolation, Pro Mode default/visibility, on/off view
+  transitions, dispatch wiring, legend colours and hover formatting.
 * `go test ./...`, `go test -race ./...`, `go vet ./...` and
   `GOOS=windows GOARCH=amd64 go vet ./...` passed.
 * The Windows ABI test binary compiled.
@@ -372,7 +372,7 @@ The Pro Mode development candidate was verified on a Linux build host with Go
 
 | Artifact | Subsystem | Size | SHA256 |
 | --- | --- | --- | --- |
-| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 2,731,008 bytes | `f9e4e5d9739c1a7fd7fe23a6f1871b5115c948ca2831fd732027408a02a38650` |
+| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 3,177,472 bytes | `8c97d80715338358a09d572027d35f0be40344cd696da7f7083673d6cbda3dfd` |
 | `modbus-scanner.exe` | PE32+ AMD64 GUI (2) | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
 | `modbus-scanner-console.exe` | PE32+ AMD64 console (3) | 2,662,912 bytes | `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d` |
 
@@ -382,6 +382,13 @@ bundled. `lanmonitor.exe` passes `cmd/verify-pe`; the scanner artifacts pass the
 scanner's `verify-pe`.
 The scanner hashes match the corrected V1 evidence because the scanner source
 was not changed.
+
+The first field candidate was `lanmonitor.exe`, 2,731,008 bytes, SHA256
+`f9e4e5d9…`. Its Pro Mode check box had no `WM_COMMAND` dispatch, so checking it
+did nothing; the uncalled TCP runner was also dead-code-eliminated. The corrected
+artifact above links the runner and includes the command/custom-message dispatch.
+The size increase is expected. Native click-to-visibility evidence is still
+pending.
 
 Native Windows checks still pending: Pro Mode visibility and height change,
 DPI/resize, real TCP Open/Refused/Timeout behaviour, cancellation against a slow

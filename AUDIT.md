@@ -345,3 +345,28 @@ compilation, GUI cross-builds, PE verification and SHA256 are recorded in
 
 No native Windows runtime, GUI, DPI, packet-capture or real-network acceptance
 was performed for Pro Mode. Those checks remain pending.
+
+### Field-test correction: missing Pro Mode dispatch
+
+The first Windows field candidate (`lanmonitor.exe`, 2,731,008 bytes, SHA256
+`f9e4e5d9…`, built from `1c5fdef`) created the Pro Mode check box and hidden
+advanced controls, but checking the box revealed nothing.
+
+Root cause: the source contained `setProMode`, `startPortScan`,
+`handlePortScanDone` and the TCP model, but `windowProc` had no `WM_COMMAND`
+cases for `idProMode`, `idPortScan` or `idProPort`, and no cases for
+`wmPortScanProgress` or `wmPortScanDone`. The native check box changed state, but
+no Pro Mode handler ran. The unreferenced runner was also dead-code-eliminated
+from that build.
+
+The correction adds the missing command and custom-message dispatch, a
+port-scan branch for **Stop**, an `EN_CHANGE` path for the port edit and a
+`proMode` guard for ping timers. `setProMode` now applies the pure
+`proModeViewFor` transition, so the on/off visibility, ping enablement and
+window height are covered by host tests. `TestProModeWindowDispatchWiring`
+guards the exact `WM_COMMAND`/custom-message wiring that the field test exposed.
+
+Corrected artifact: `lanmonitor.exe`, 3,177,472 bytes, SHA256
+`8c97d807…`. The size increase is consistent with the TCP runner and Go `net`
+code now being linked instead of eliminated. This is build evidence, not native
+GUI evidence; the Windows click-to-visibility check remains pending.

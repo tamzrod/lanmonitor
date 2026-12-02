@@ -334,6 +334,40 @@ func TestProModeDefaultsAndVisibility(t *testing.T) {
 	}
 }
 
+// The Windows field failure was missing WM_COMMAND and custom-message
+// dispatch, which pure state tests cannot observe. This guard pins the wiring;
+// actual Win32 event delivery still requires the native GUI checklist.
+func TestProModeWindowDispatchWiring(t *testing.T) {
+	src, err := os.ReadFile("main_windows.go")
+	if err != nil {
+		t.Fatalf("read main_windows.go: %v", err)
+	}
+	for _, want := range []string{
+		"case idProMode:",
+		"case idPortScan:",
+		"case idProPort:",
+		"case wmPortScanProgress:",
+		"case wmPortScanDone:",
+		`stopPortScan("Port scan stopped")`,
+		"if proMode || !monitoring {",
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Fatalf("main_windows.go is missing Pro Mode dispatch: %q", want)
+		}
+	}
+}
+
+func TestProModeViewTransition(t *testing.T) {
+	offView := proModeViewFor(false)
+	if offView.Active || offView.AdvancedVisible || !offView.PingEnabled || offView.ClientHeight != clientHeight {
+		t.Fatalf("off view = %+v", offView)
+	}
+	onView := proModeViewFor(true)
+	if !onView.Active || !onView.AdvancedVisible || onView.PingEnabled || onView.ClientHeight != clientHeight+proModeExtraHeight {
+		t.Fatalf("on view = %+v", onView)
+	}
+}
+
 func TestPortStatesUseDistinctColours(t *testing.T) {
 	states := []portScanState{portUnscanned, portScanning, portOpen, portRefused, portTimeout, portCancelled, portError}
 	seen := make(map[uintptr]portScanState, len(states))

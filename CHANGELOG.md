@@ -38,6 +38,14 @@ Modbus Scanner V1 companion.
 * The Pro Mode window height grows by 30 logical pixels for the legend and
   scales with DPI.
 
+### Fixed
+
+* Pro Mode check box appeared to do nothing in the first Windows field build.
+  The `WM_COMMAND` cases for the check box, port edit and **Port Scan** button,
+  the custom progress/completion messages and the **Stop** branch were missing.
+  Added them, plus a `proMode` timer guard and regression tests for the on/off
+  view transition and dispatch wiring.
+
 ### Limits
 
 * One TCP port at a time; no service identification and no Modbus probing.

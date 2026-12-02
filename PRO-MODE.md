@@ -4,8 +4,10 @@ Status: development candidate on `modbus-scanner-v1`. Not released, not merged
 and not tagged. The corrected Modbus Scanner V1 module is preserved unchanged.
 
 Implementation status: core model, bounded scanner, Pro Mode controls, legend,
-progress, hover and mutual exclusion are implemented. Host tests pass. Native
-Windows GUI, DPI, packet-capture and real-network acceptance remain pending.
+progress, hover and mutual exclusion are implemented. A Windows field test found
+that checking Pro Mode revealed nothing; the missing dispatch was corrected on
+2026-12-02. Host tests pass. Native Windows GUI, DPI, packet-capture and
+real-network acceptance remain pending.
 
 ## Scope
 
@@ -59,6 +61,35 @@ ON (TCP view)
 | Open  Refused  Timeout  Unscanned  Scanning  Cancelled  Error  123/254  |
 +--------------------------------------------------------------------------+
 ```
+
+## Field-test correction: controls did not appear
+
+The first Windows field candidate (`lanmonitor.exe`, 2,731,008 bytes, SHA256
+`f9e4e5d9…`) created the Pro Mode check box and hidden advanced controls, but
+checking the box did nothing.
+
+Root cause: `main_windows.go` had `setProMode`, `startPortScan` and
+`handlePortScanDone`, but `windowProc` had no `WM_COMMAND` cases for
+`idProMode`, `idPortScan` or `idProPort`, and no cases for
+`wmPortScanProgress`/`wmPortScanDone`. The checkbox therefore changed its own
+native state without invoking any Pro Mode handler. The uncalled runner was also
+dead-code-eliminated from that build; the corrected artifact is larger because
+the TCP runner is now linked.
+
+The minimal correction adds:
+
+* `case idProMode` → `setProMode`;
+* `case idPortScan` → `startPortScan`;
+* `case idProPort` → reset the TCP target on valid `EN_CHANGE`;
+* `case wmPortScanProgress` and `case wmPortScanDone` → progress/completion;
+* a port-scan branch for **Stop**;
+* a `proMode` guard for ping timers.
+
+`setProMode` now applies a pure `proModeViewFor` transition, so on/off visibility,
+ping enablement and window height are regression-tested independently of Win32.
+`TestProModeWindowDispatchWiring` guards the exact `WM_COMMAND`/custom-message
+wiring that the field test exposed. These are host/source tests; actual Win32
+click-to-visibility evidence still requires the native Windows checklist.
 
 ## TCP result model
 
@@ -133,6 +164,11 @@ an older session are rejected.
       pass.
 - [x] DPI and window-height logic is tested on the host; native Windows DPI and
       interaction checks remain pending.
+- [x] Pro Mode on/off view transition is covered by `proModeViewFor` tests.
+- [x] `WM_COMMAND` and custom-message dispatch are guarded by a source-level
+      regression test.
+- [ ] Native Windows: checking Pro Mode immediately reveals TCP port `502` and
+      **Port Scan**; unchecking hides them and restores the ping layout.
 
 ## Automated evidence
 
@@ -149,11 +185,15 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c ... PASS
 The root tests include local loopback listener/refusal checks. Timeout,
 concurrency, cancellation, stale-session and progress behaviour use injected
 dial functions so they are deterministic and do not depend on an external host.
+`TestProModeViewTransition` covers the on/off layout state and
+`TestProModeWindowDispatchWiring` guards the command/message cases that the
+Windows field build lacked.
+
 The Modbus Scanner V1 module's own tests, race, vet and Windows build remain
 unchanged and pass.
 
-Artifact sizes, hashes, PE checks and exact PowerShell rebuild commands are in
-[BUILD.md](BUILD.md). Native Windows runtime evidence is still pending.
+The corrected artifact is recorded in [BUILD.md](BUILD.md), including its size
+and SHA256. Native Windows runtime evidence is still pending.
 
 ## Limitations
 

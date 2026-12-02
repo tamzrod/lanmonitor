@@ -482,4 +482,22 @@ func proModeClientHeight(on bool) int {
 	return clientHeight
 }
 
-func advancedControlsVisible(on bool) bool { return on }
+// proModeView is the pure part of the Pro Mode on/off transition. The Win32
+// handler applies these values to the existing controls.
+type proModeView struct {
+	Active          bool
+	AdvancedVisible bool
+	PingEnabled     bool
+	ClientHeight    int
+}
+
+func proModeViewFor(on bool) proModeView {
+	return proModeView{
+		Active:          on,
+		AdvancedVisible: on,
+		PingEnabled:     !on,
+		ClientHeight:    proModeClientHeight(on),
+	}
+}
+
+func advancedControlsVisible(on bool) bool { return proModeViewFor(on).AdvancedVisible }
