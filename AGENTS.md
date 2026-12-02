@@ -1,3 +1,8 @@
+# Operation CWAL — Authorized V5 release
+
+Operator explicitly reports tested and authorizes release as V5 including Modbus Scanner. Work from latest modbus-scanner-v1. Verify clean remote head, preserve main and v4 history; integrate candidate into main via normal merge only if clean and tests pass, stop on conflicts rather than overwrite. Update README, version metadata, changelog and release documentation for LAN Monitor V5 (Modbus Scanner remains V1). Record operator-reported Windows acceptance without inventing individual test evidence. Build both Windows AMD64 GUI executables from final release commit, verify PE, tests/race/vet and SHA256. Publish GitHub release tag v5 on final commit with lanmonitor.exe and modbus-scanner.exe as individual assets and ZIP containing both side by side plus SHA256SUMS.txt. Explain optional companion and Pro Mode TCP/UDP limitations. Preserve previous releases and tags, no force push. Verify release URL, asset names and sizes, tag target and downloadable checksums. If credentials or tooling block publishing, report exact blocker and do not claim release. Stop after reporting actual results. This mandate supersedes previous no-release restriction for V5 only.
+
+## Historical mandates — regression baseline only
 # Operation CWAL — Pro Mode TCP/UDP extension
 
 When operator types Operation CWAL, execute only this active mandate on modbus-scanner-v1 at latest remote head. Preserve working TCP scanner and corrected Modbus companion. Operator field screenshot confirmed TCP controls and completed 254/254 scan with one open endpoint. Preserve removal of redundant "TCP connect only - not Modbus" UI label.
