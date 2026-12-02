@@ -33,12 +33,19 @@ network is not flooded with 254 probes per second.
   and Tailscale. Docker, WSL, Hyper-V virtual switches, VMware, VirtualBox,
   loopback and similar virtual adapters are excluded by default.
 * The network input stays editable during discovery and monitoring.
-* No installer, no browser, no runtime to install, no external database.
+* No installer, no browser, no runtime to install, no external database. Pro
+  Mode uses the Windows TCP stack (Winsock) through the Go standard library; no
+  runtime is bundled.
 * Nothing is scanned at startup, and monitoring is off by default.
 * Manual **Scan** and **Stop** buttons.
+* Optional **Pro Mode** development candidate: a manual, single-port TCP
+  connect scan of the selected `/24`. It is off at startup, sends no payload
+  and performs no protocol probing, polling or writes. An Open result means
+  only that a TCP connection succeeded.
 * No traceroute, automatic port scanning, payment processing, tracking or
-  automatic network requests. The About dialog contains static Maya and GCash
-  donation QR images; they are not used for payment processing.
+  automatic network requests. Pro Mode is manual and off by default. The About
+  dialog contains static Maya and GCash donation QR images; they are not used
+  for payment processing.
 
 ## Download
 
@@ -64,6 +71,8 @@ verify it against `SHA256SUMS.txt`, and run it. Windows 10 or 11, 64-bit.
 6. Right-click any cell, whatever its colour, to open the client menu.
 7. Use **Help > About** for the project URL, the release quote and optional
    Maya and GCash donation QR codes.
+8. Optionally tick **Pro Mode** to switch the grid to a manual TCP connect view.
+   Pro Mode is a development candidate, not part of the v3 release.
 
 **Stop** ends monitoring, cancels probes in flight, discards a queued sweep and
 unticks the box. The map keeps the last known state until the next scan.
@@ -78,6 +87,53 @@ label stays in the list. Cancelling the dropdown restores the text that was in
 the field before it opened, unless a selection was committed while the list was
 open, in which case the selected CIDR stays. A selection never leaves the edit
 field blank.
+
+## Pro Mode — single-port TCP scan (development candidate)
+
+**Pro Mode** is an optional advanced view. It is **off at startup** and does not
+run any network operation when it is toggled.
+
+When Pro Mode is on:
+
+* any running ping/monitor round is stopped and monitoring is left off;
+* **Scan** and **Monitor mode** are disabled so ping and TCP work cannot
+  overlap;
+* **TCP port** (default `502`, range 1–65535) and **Port Scan** are shown;
+* the grid switches to TCP results and the window shows a port legend and
+  progress strip;
+* **Stop** cancels the port scan;
+* unchecking **Pro Mode** cancels the scan and restores the ping grid.
+
+The scan targets the committed `/24` only: usable addresses `.1`–`.254` on one
+selected TCP port. It does not depend on ICMP, so a host that ignores ping can
+still show an open TCP port.
+
+| Pro Mode colour | State | Meaning |
+| --- | --- | --- |
+| Light grey | Not scanned | No TCP attempt has completed |
+| Blue | Scanning | A connect attempt is in progress |
+| Green | Open | TCP connection succeeded; no protocol was checked |
+| Orange | Refused | The peer actively refused the connection |
+| Dark grey | Timeout/unreachable | Deadline expired or host/network unreachable |
+| Purple | Cancelled | The scan was stopped before this address completed |
+| Red | Error | Another connect error |
+
+A timeout is not labelled closed. Hover a cell for the address, TCP port, state
+and latency. The legend and progress count each usable address once.
+
+Limits:
+
+* one port at a time, no multi-port scan, no payload and no Modbus or other
+  protocol probe;
+* 32 bounded connect workers, a 750 ms connect deadline and an 8 ms start
+  pacing interval;
+* no automatic polling, no startup scan and no scan while ping/monitor is
+  active;
+* changing the committed subnet cancels the port scan and clears the TCP view;
+* a TCP Open result is not evidence that Modbus, HTTP, SSH or any other service
+  is present.
+
+See [PRO-MODE.md](PRO-MODE.md) for the design and test notes.
 
 ## Network selector
 
@@ -198,8 +254,11 @@ and sleep states all suppress replies.
 ## Requirements and limits
 
 * Windows 10/11 AMD64. The window layout scales with the system DPI.
-* One `/24` at a time, up to 32 concurrent probes, 500 ms timeout per probe. A
-  sweep of unreachable addresses takes about 4 seconds.
+* One `/24` at a time, up to 32 concurrent ICMP probes, 500 ms timeout per
+  probe. A sweep of unreachable addresses takes about 4 seconds.
+* Pro Mode uses up to 32 concurrent TCP connects, a 750 ms deadline and an
+  8 ms start pacing interval. A full scan of silent addresses is bounded but can
+  take several seconds.
 * One sweep at a time. A sweep requested while one is still running is queued
   once, not run in parallel.
 * Network detection uses Windows adapter friendly names. Known virtual and

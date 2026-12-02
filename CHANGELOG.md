@@ -1,5 +1,50 @@
 # Changelog
 
+## Pro Mode development candidate — unreleased
+
+Optional single-port TCP connect view for LAN Monitor, developed on
+`modbus-scanner-v1`. It is not part of the v3 release and does not change the
+Modbus Scanner V1 companion.
+
+### Added
+
+* **Pro Mode** check box, off at startup. Its TCP port, **Port Scan** button,
+  TCP-only hint and legend are hidden until it is ticked.
+* Editable TCP port default `502`, validated 1–65535.
+* Manual scan of the committed `/24` usable addresses `.1`–`.254` for one TCP
+  port, including hosts that do not answer ICMP.
+* Bounded 32-worker connect pool, 750 ms deadlines, 8 ms start pacing,
+  cancellation and prompt socket close. No payload, protocol probe, multi-port
+  scan, polling or write is performed.
+* Port-specific states: Open, Refused, Timeout/unreachable, Cancelled, Error,
+  Scanning and Not scanned. A timeout is never labelled closed.
+* Port legend and progress strip, and hover text with address, port, state and
+  latency.
+* Separate TCP result model with its own session. ICMP host records, promotion,
+  demotion and monitoring timers are not modified.
+* Pro Mode tests for validation, coverage, local listener/refusal, timeout,
+  cancellation, stale sessions, concurrency, progress, state isolation,
+  default visibility, colours and hover text.
+
+### Changed
+
+* Ticking Pro Mode stops ping/monitor first, disables **Scan** and **Monitor
+  mode**, and leaves monitoring off. Monitoring is never silently resumed.
+* **Stop** cancels an active port scan. Unticking Pro Mode cancels the scan,
+  hides the advanced controls, restores the original 720×560 client area and
+  shows the preserved ping grid.
+* A subnet change cancels the port scan and resets the TCP view. Port changes
+  reset the view before the next scan.
+* The Pro Mode window height grows by 30 logical pixels for the legend and
+  scales with DPI.
+
+### Limits
+
+* One TCP port at a time; no service identification and no Modbus probing.
+* TCP Open only proves that a connection succeeded.
+* Native Windows GUI, DPI, packet-capture and real-network acceptance remain
+  pending.
+
 ## v3 - unreleased
 
 Host actions and release identity. Version 2's adaptive monitoring is preserved

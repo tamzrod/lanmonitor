@@ -16,3 +16,9 @@ Use Operation CWAL on feature/version-3. First reconcile main with the actual Ve
 
 ## Gates
 Audit source and Win32 API usage; add tests for IP cell hit testing, address and port validation, and command construction. Run tests, static analysis and Windows build. Update README and changelog. Preserve previous releases. After automated tests, audit, build and required CWAL approvals, publish v3 as a GitHub prerelease with lanmonitor-v3.exe, SHA256SUMS.txt and release notes for user download and Windows acceptance. STOP at AWAITING_WINDOWS_ACCEPTANCE. Promote to stable only after documented Windows acceptance and explicit human approval. If corrections are needed, rebuild and re-test the corrected candidate; preserve evidence and previous stable releases. Report commit, checks, size, checksum and download URL. Do not claim unperformed runtime testing.
+
+## Pro Mode development candidate
+
+The optional Pro Mode single-port TCP scan is a development candidate on
+`modbus-scanner-v1`. It is not part of the Version 3 release, does not change the
+v3 artifact and is documented in [PRO-MODE.md](PRO-MODE.md).

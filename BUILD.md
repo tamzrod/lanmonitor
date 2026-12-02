@@ -15,6 +15,50 @@
   Desktop Connection), `explorer.exe` and `ping.exe`. A missing client is
   reported in the UI; the rest of the program keeps working.
 
+## Pro Mode development candidate build (PowerShell)
+
+The Pro Mode development candidate is built as `lanmonitor.exe`, beside the
+independent `modbus-scanner.exe`. It is not the v3 release asset.
+
+```powershell
+# Host tests first, before switching GOOS.
+go test ./...
+go test -race ./...
+go vet ./...
+Push-Location modbus-scanner
+go test ./...
+go test -race ./...
+go vet ./...
+Pop-Location
+
+# Windows AMD64 cross-checks and builds.
+$env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go vet ./...
+go test -c -o lanmonitor.test.exe .
+Remove-Item .\lanmonitor.test.exe
+go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor.exe .
+Push-Location modbus-scanner
+go vet ./...
+go test -c -o ..\modbus-scanner.test.exe .
+Remove-Item ..\modbus-scanner.test.exe
+go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
+Pop-Location
+
+# Verification runs on the host, so clear the cross-build environment.
+Remove-Item Env:GOOS -ErrorAction SilentlyContinue
+Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
+Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue
+go run ./cmd/verify-pe lanmonitor.exe
+Push-Location modbus-scanner
+go run ./cmd/verify-pe ..\modbus-scanner.exe
+Pop-Location
+Get-FileHash .\lanmonitor.exe -Algorithm SHA256
+Get-FileHash .\modbus-scanner.exe -Algorithm SHA256
+```
+
+`-buildvcs=false` keeps the candidate reproducible without embedding a local
+VCS revision or dirty state. The v3 release build commands below are unchanged.
+
 ## Build (Windows, PowerShell)
 
 ```powershell
@@ -87,6 +131,12 @@ from an old subnet. Native ComboBox notification ordering is still exercised by
 the Windows acceptance checklist; the commit path no longer depends on it because
 the selected CIDR is captured from the list and the committed state is the only
 value the scanner reads.
+
+`tcpscan_test.go` covers the Pro Mode model and scanner: default port and
+validation, `.1`–`.254` target coverage, local listener Open, closed local port
+Refused, simulated timeout, cancellation, stale sessions, concurrency bound,
+one-time progress, ICMP/TCP state isolation, default-off visibility, distinct
+state colours, legend labels, hover text and DPI-scaled legend bounds.
 
 ## Verify the artifact
 
@@ -251,6 +301,92 @@ Display
 
 - Check that text and controls are legible at 100 %, 150 % and 200 % display
   scaling.
+
+## Pro Mode local acceptance checklist
+
+Run these on Windows on a network you are allowed to probe, with a packet
+capture running where noted.
+
+Startup and visibility
+
+- Launch `lanmonitor.exe`: **Pro Mode** is unticked, the TCP port edit, **Port
+  Scan** and the Pro Mode legend are not visible, and the original compact
+  layout is unchanged.
+- No ICMP or TCP traffic appears before **Scan**, **Monitor mode** or **Port
+  Scan**.
+- Tick **Pro Mode**: any running ping/monitor stops, **Scan** and **Monitor
+  mode** become disabled, the TCP port field shows `502`, **Port Scan** appears,
+  the grid switches to the TCP view and the legend/progress strip appears.
+- Untick **Pro Mode**: a running port scan stops, the advanced controls
+  disappear, the window returns to its original height and the previous ping
+  grid is visible again. **Scan** and **Monitor mode** work again.
+
+Port validation and scanning
+
+- Reject `0`, `65536`, `-1`, empty and non-numeric TCP port values; accept `1`,
+  `502` and `65535`.
+- With a local listener on the selected `/24`, its cell becomes Open; a closed
+  local port becomes Refused. A silent address becomes Timeout/unreachable, not
+  Closed.
+- Confirm a host that does not answer ICMP can still become Open when it accepts
+  the selected TCP port.
+- Confirm the scan covers `.1`–`.254` once each and the progress reaches
+  `254 / 254`.
+- Confirm no payload is sent: the capture shows TCP handshakes only, no Modbus,
+  HTTP or other application bytes.
+- Confirm only the selected port is contacted.
+- Press **Stop** during a scan: new connects stop, in-flight/unstarted addresses
+  become Cancelled, the port controls re-enable and no late result appears.
+- Untick **Pro Mode** during a scan: the scan stops and the ping view returns.
+- Change the committed subnet during a scan: the scan stops and the TCP grid
+  resets for the new subnet.
+- Start **Port Scan** while a cancelled ping round is still draining: it waits
+  or reports that the ping round is still stopping; it never overlaps.
+- Confirm the companion **Modbus TCP Scanner** right-click action still launches
+  `modbus-scanner.exe` beside LAN Monitor with the selected IP.
+
+Display
+
+- Hover Open, Refused, Timeout, Cancelled and Not scanned cells: the status line
+  shows the address, TCP port, state and latency where available.
+- Check the legend colours and progress at 100 %, 150 % and 200 % scaling.
+- Resize/minimise/maximise and confirm the grid, legend and controls remain
+  legible. The main window is fixed-size apart from the Pro Mode height change.
+
+## Verification performed for Pro Mode (automated only)
+
+The Pro Mode development candidate was verified on a Linux build host with Go
+1.27.4; native Windows GUI acceptance is still pending.
+
+* Root tests cover port validation/default 502, `.1`–`.254` target coverage,
+  local listener Open, closed local port Refused, simulated timeout,
+  cancellation, stale-session rejection, concurrency bounds, one-time progress,
+  ICMP/TCP state isolation, Pro Mode default/visibility, legend colours and
+  hover formatting.
+* `go test ./...`, `go test -race ./...`, `go vet ./...` and
+  `GOOS=windows GOARCH=amd64 go vet ./...` passed.
+* The Windows ABI test binary compiled.
+* The GUI cross-build produced PE32+ AMD64 GUI artifacts for both modules.
+* `modbus-scanner` tests, race, vet and Windows vet/build passed unchanged.
+* The v3 release artifact and tag were not changed.
+
+| Artifact | Subsystem | Size | SHA256 |
+| --- | --- | --- | --- |
+| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 2,731,008 bytes | `f9e4e5d9739c1a7fd7fe23a6f1871b5115c948ca2831fd732027408a02a38650` |
+| `modbus-scanner.exe` | PE32+ AMD64 GUI (2) | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
+| `modbus-scanner-console.exe` | PE32+ AMD64 console (3) | 2,662,912 bytes | `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d` |
+
+Both GUI artifacts import only `kernel32.dll` at load time. Pro Mode's Go `net`
+TCP connects load the Windows Winsock system DLL on demand; no runtime is
+bundled. `lanmonitor.exe` passes `cmd/verify-pe`; the scanner artifacts pass the
+scanner's `verify-pe`.
+The scanner hashes match the corrected V1 evidence because the scanner source
+was not changed.
+
+Native Windows checks still pending: Pro Mode visibility and height change,
+DPI/resize, real TCP Open/Refused/Timeout behaviour, cancellation against a slow
+dial, no-payload capture, ICMP-silent hosts, and the companion launch beside the
+candidate.
 
 ## Verification performed for v3
 

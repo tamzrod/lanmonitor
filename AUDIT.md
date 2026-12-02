@@ -266,3 +266,82 @@ the release notes and the release evidence.
 * `ptrFromUintptr` is a narrow unsafe conversion for the `WM_NOTIFY` payload; the
   pointer comes from Windows and is used only inside the message handler.
 * Releases are not code-signed, so SmartScreen may warn.
+
+## Pro Mode single-port TCP scan review (development candidate)
+
+### Scope and isolation
+
+This review covers the optional Pro Mode added to the root LAN Monitor source on
+`modbus-scanner-v1`. It is a development candidate, not a v3 release change. The
+independent `modbus-scanner` module is preserved; its correction pass 01–03 and
+its tests are unchanged.
+
+Pro Mode uses a separate `portScanModel`. It never writes `subnetModel` host
+records, promotion flags, demotion counters, RTTs or monitoring timers. The
+ICMP grid is preserved and is shown again when Pro Mode is unchecked.
+
+### Network behaviour
+
+* Target is the committed IPv4 `/24`, usable addresses `.1`–`.254`, one port.
+  `parseSubnet` still accepts only `/24`; no subnet support was expanded.
+* The TCP port is parsed with the existing `parsePort` (digits only, 1–65535).
+* The scan uses a bounded pool of 32 workers, one `net.Dialer` attempt per
+  address, a 750 ms deadline and an 8 ms start pacing interval.
+* Each successful socket is closed immediately. No bytes are written or read.
+  There is no payload, no Modbus or service probe, no multi-port scan, no
+  polling and no automatic startup scan.
+* `context.Context` cancellation stops new starts and cancels in-flight dials.
+  The scan waits for its workers, then marks every non-terminal address as
+  Cancelled.
+* A TCP Open result is labelled as connectivity only. Timeout/unreachable is a
+  distinct state and is never labelled closed.
+* Refused classification checks both the portable `syscall` errors and the
+  Windows WSA error numbers (`WSAECONNREFUSED`, `WSAEHOSTUNREACH`,
+  `WSAENETUNREACH`, `WSAETIMEDOUT`), because the Windows `syscall` constants
+  are invented application values.
+* The model carries a session number. A subnet change, port change, Stop or
+  Pro Mode off advances or invalidates the session, so late results cannot
+  update a newer view. A separate UI sequence number rejects stale completion
+  messages.
+* Ping/monitor and TCP work cannot overlap: ticking Pro Mode stops ping first,
+  **Scan** and **Monitor mode** are disabled, **Port Scan** waits for a
+  cancelled ping round to drain, and a subnet change cancels the TCP scan.
+
+### UI and Win32 surface
+
+* **Pro Mode** is a standard `BUTTON` with `BS_AUTOCHECKBOX`, created unchecked.
+  The TCP port label, port `EDIT`, **Port Scan** button and TCP-only hint are
+  hidden at startup with `ShowWindow(SW_HIDE)`.
+* Ticking Pro Mode hides the original hint, shows the advanced controls,
+  disables the ping buttons and increases the client height by 30 logical
+  pixels for the legend. Unticking reverses this and restores the original
+  720×560 client area.
+* The legend and progress strip are painted with the existing `user32`/`gdi32`
+  drawing calls (`CreateSolidBrush`, `FillRect`, `SetTextColor`, `DrawTextW`).
+  No new statically imported DLL, window class, child window or ABI structure
+  is added. Pro Mode's Go `net` TCP connects load the Windows Winsock system
+  DLL on demand; no runtime is bundled.
+* `EnableWindow` controls the port edit and Port Scan button. `SetWindowPos` and
+  `AdjustWindowRectEx` resize the existing window without changing its frame
+  style or creating another window.
+* **Stop** cancels an active TCP scan. Turning Pro Mode off cancels it and
+  restores the ping view. Closing the window closes the port cancellation
+  token.
+* Hover uses the same status line and reports the TCP address, port, state and
+  latency. The TCP and ICMP text paths are separate.
+* The right-click client menu and companion resolution are unchanged.
+  `TestContextMenuContract` still rejects port-scan wording in that menu because
+  Pro Mode is a separate button, not a context-menu action.
+
+### Tests and evidence
+
+Host tests cover port validation/default 502, target coverage, local listener
+Open, local refusal, simulated timeout, cancellation, stale sessions,
+concurrency bounds, one-time progress, TCP/ICMP isolation, default-off
+visibility, distinct state colours, legend labels, hover text and DPI-scaled
+legend bounds. Root and scanner tests, race, host/Windows vet, Windows test
+compilation, GUI cross-builds, PE verification and SHA256 are recorded in
+[BUILD.md](BUILD.md).
+
+No native Windows runtime, GUI, DPI, packet-capture or real-network acceptance
+was performed for Pro Mode. Those checks remain pending.
