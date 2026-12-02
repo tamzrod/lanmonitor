@@ -54,3 +54,5 @@ pending and must not be claimed until it is actually performed.
 ## Field-test TODO
 
 - [ ] Add a dedicated Stop button beside Test TCP. Cancel an in-flight TCP connectivity test immediately, close any associated socket, restore controls, show Cancelled status and reject late results. Keep Stop disabled when no TCP test is active. Verify on native Windows with a slow/unresponsive target. Do not change other scan controls or implement until the field-feedback correction pass is authorized.
+
+- [ ] Add draggable horizontal splitters between Port Discovery, Unit ID Discovery/Scan Test, and Register Discovery sections. Add a draggable vertical splitter between Unit ID Discovery and Scan Test. Default Unit ID table height must show at least five data rows at normal DPI and sufficient window size. Allow resizing table columns. Enforce minimum pane sizes so controls remain usable; preserve square register-map geometry, minimap and correct hit testing. Verify native Windows dragging, resizing, DPI changes and active-scan responsiveness. Approved design; queue for field-feedback correction pass.
