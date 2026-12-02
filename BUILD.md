@@ -15,23 +15,81 @@
   Desktop Connection), `explorer.exe` and `ping.exe`. A missing client is
   reported in the UI; the rest of the program keeps working.
 
+## V5 release build (PowerShell)
+
+The Version 5 release is built as `lanmonitor.exe`, beside the optional,
+independent `modbus-scanner.exe` (Modbus Scanner V1). Both are Windows AMD64
+GUI executables.
+
+```powershell
+# Host tests first, before switching GOOS.
+gofmt -l .
+go test ./...
+go test -race ./...
+go vet ./...
+Push-Location modbus-scanner
+gofmt -l .
+go test ./...
+go test -race ./...
+go vet ./...
+Pop-Location
+
+# Windows AMD64 cross-checks and builds.
+$env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go vet ./...
+go test -c -o lanmonitor.test.exe .
+Remove-Item .\lanmonitor.test.exe
+go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor.exe .
+Push-Location modbus-scanner
+go vet ./...
+go test -c -o ..\modbus-scanner.test.exe .
+Remove-Item ..\modbus-scanner.test.exe
+go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
+Pop-Location
+
+# Verification runs on the host, so clear the cross-build environment.
+Remove-Item Env:GOOS -ErrorAction SilentlyContinue
+Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
+Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue
+go run ./cmd/verify-pe lanmonitor.exe
+Push-Location modbus-scanner
+go run ./cmd/verify-pe ..\modbus-scanner.exe
+Pop-Location
+Get-FileHash .\lanmonitor.exe -Algorithm SHA256
+Get-FileHash .\modbus-scanner.exe -Algorithm SHA256
+
+# Package the release assets side by side.
+New-Item -ItemType Directory -Force .\release | Out-Null
+Copy-Item .\lanmonitor.exe .\release\lanmonitor.exe -Force
+Copy-Item .\modbus-scanner.exe .\release\modbus-scanner.exe -Force
+Compress-Archive -Path .\release\lanmonitor.exe, .\release\modbus-scanner.exe `
+  -DestinationPath .\lanmonitor-v5-windows-amd64.zip -Force
+@("lanmonitor.exe", "modbus-scanner.exe", "lanmonitor-v5-windows-amd64.zip") |
+  ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_ } |
+  Set-Content .\SHA256SUMS.txt
+Get-Content .\SHA256SUMS.txt
+```
+
+`-buildvcs=false` keeps the release reproducible without embedding a local VCS
+revision or dirty state. The Version 3 build commands below are historical.
+
 ## Build (Windows, PowerShell)
 
 ```powershell
 $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v3.exe .
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor.exe .
 ```
 
 ## Build (Linux or macOS, cross-compile)
 
 ```sh
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor-v3.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o lanmonitor.exe .
 ```
 
 `-trimpath` keeps build paths out of the binary, `-s -w` strips the symbol and
 DWARF tables, and `-H=windowsgui` marks the PE subsystem as GUI so Windows does
-not open a console window. The release asset is this binary under the name
-`lanmonitor-v3.exe`.
+not open a console window. The V5 release asset is this binary under the name
+`lanmonitor.exe`.
 
 ## Assets and icon
 
@@ -88,15 +146,21 @@ the Windows acceptance checklist; the commit path no longer depends on it becaus
 the selected CIDR is captured from the list and the committed state is the only
 value the scanner reads.
 
+`tcpscan_test.go` covers the Pro Mode model and scanner: default port and
+validation, `.1`–`.254` target coverage, local listener Open, closed local port
+Refused, simulated timeout, cancellation, stale sessions, concurrency bound,
+one-time progress, ICMP/TCP state isolation, default-off visibility, distinct
+state colours, legend labels, hover text and DPI-scaled legend bounds.
+
 ## Verify the artifact
 
 ```sh
-go run ./cmd/verify-pe lanmonitor-v3.exe       # PE32+ AMD64 GUI and icon resource 1
-file lanmonitor-v3.exe                         # PE32+ executable (GUI) x86-64
-go version -m lanmonitor-v3.exe                # build settings: CGO_ENABLED=0, -trimpath, -s -w
-objdump -p lanmonitor-v3.exe | grep "DLL Name" # kernel32.dll only
-ls -l lanmonitor-v3.exe                        # size in bytes
-sha256sum lanmonitor-v3.exe                    # checksum
+go run ./cmd/verify-pe lanmonitor.exe           # PE32+ AMD64 GUI and icon resource 1
+file lanmonitor.exe                             # PE32+ executable (GUI) x86-64
+go version -m lanmonitor.exe                    # build settings: CGO_ENABLED=0, -trimpath, -s -w
+objdump -p lanmonitor.exe | grep "DLL Name"     # kernel32.dll only
+ls -l lanmonitor.exe                            # size in bytes
+sha256sum lanmonitor.exe                        # checksum
 ```
 
 Without `file`/`objdump`, read the PE header directly:
@@ -104,7 +168,7 @@ Without `file`/`objdump`, read the PE header directly:
 ```sh
 python3 - <<'PY'
 import struct
-d = open("lanmonitor-v3.exe", "rb").read()
+d = open("lanmonitor.exe", "rb").read()
 pe = struct.unpack_from("<I", d, 0x3c)[0]
 print("machine   0x%04x (0x8664 = amd64)" % struct.unpack_from("<H", d, pe + 4)[0])
 print("magic     0x%03x (0x20b = PE32+)" % struct.unpack_from("<H", d, pe + 24)[0])
@@ -116,20 +180,22 @@ PY
 Publish a checksum file next to the binary:
 
 ```sh
-sha256sum lanmonitor-v3.exe > SHA256SUMS.txt
+sha256sum lanmonitor.exe > SHA256SUMS.txt
 ```
 
-On Windows, use `Get-FileHash .\lanmonitor-v3.exe -Algorithm SHA256`.
+On Windows, use `Get-FileHash .\lanmonitor.exe -Algorithm SHA256`.
 
-## Local acceptance checklist
+## V5 local acceptance checklist
 
-Run these on a real Windows machine on a network you are allowed to probe, with a
-packet capture running.
+The operator reports the V5 candidate tested and authorises release. Individual
+evidence for the steps below was not independently recorded. Run them on a real
+Windows machine on a network you are allowed to probe, with a packet capture
+running.
 
 Startup
 
 - Launch the program: no ICMP is sent until **Scan** or **Monitor mode** is used.
-- The title bar reads `LAN Monitor — Version 3`.
+- The title bar reads `LAN Monitor — Version 5`.
 - **Monitor mode** is unticked and the status line reads `Ready - monitoring off`,
   or `No IPv4 networks detected - type a /24 manually` when no eligible adapter
   exists.
@@ -252,6 +318,112 @@ Display
 - Check that text and controls are legible at 100 %, 150 % and 200 % display
   scaling.
 
+## Pro Mode local acceptance checklist
+
+Run these on Windows on a network you are allowed to probe, with a packet
+capture running where noted.
+
+Startup and visibility
+
+- Launch `lanmonitor.exe`: **Pro Mode** is unticked, the port edit, TCP/UDP
+  selector, **Port Scan** and the Pro Mode legend are not visible, and the
+  original compact layout is unchanged.
+- No ICMP, TCP or UDP traffic appears before **Scan**, **Monitor mode** or
+  **Port Scan**.
+- Tick **Pro Mode**: any running ping/monitor stops, **Scan** and **Monitor
+  mode** become disabled, the port field shows `502`, the protocol selector
+  shows `TCP`, **Port Scan** appears, the grid switches to the transport view
+  and the legend/progress strip appears.
+- Untick **Pro Mode**: a running port scan stops, the advanced controls
+  disappear, the window returns to its original height and the previous ping
+  grid is visible again. **Scan** and **Monitor mode** work again.
+
+Port validation and scanning
+
+- Reject `0`, `65536`, `-1`, empty and non-numeric port values; accept `1`,
+  `502` and `65535`.
+- TCP: with a local listener on the selected `/24`, its cell becomes Open; a
+  closed local port becomes Refused. A silent address becomes
+  Timeout/unreachable, not Closed.
+- UDP: with a local responder, its cell becomes Open. A silent bound listener
+  becomes Open/Filtered, not Open and not Closed. An unused local port may become
+  Refused or Open/Filtered depending on Windows ICMP delivery; it must never
+  become Open.
+- Confirm a host that does not answer ICMP can still become Open when it
+  accepts the selected TCP port or replies to the UDP probe.
+- Confirm the scan covers `.1`–`.254` once each and the progress reaches
+  `254 / 254`.
+- Confirm TCP sends no payload: the capture shows TCP handshakes only, no
+  Modbus, HTTP or other application bytes.
+- Confirm UDP sends exactly one empty datagram per usable address, with no
+  protocol-specific payload and no retries.
+- Confirm only the selected port is contacted.
+- Press **Stop** during a scan: new connects stop, in-flight/unstarted addresses
+  become Cancelled, the port controls re-enable and no late result appears.
+- Untick **Pro Mode** during a scan: the scan stops and the ping view returns.
+- Change the committed subnet during a scan: the scan stops and the transport
+  grid resets for the new subnet.
+- Change the protocol while a scan is active: the scan stops, the old results
+  clear and the legend switches to the new protocol.
+- Start **Port Scan** while a cancelled ping round is still draining: it waits
+  or reports that the ping round is still stopping; it never overlaps.
+- Confirm the companion **Modbus TCP Scanner** right-click action still launches
+  `modbus-scanner.exe` beside LAN Monitor with the selected IP.
+
+Display
+
+- Hover Open, Refused, Open/Filtered, Timeout, Cancelled and Not scanned cells:
+  the status line shows the address, protocol, port, state and latency where
+  available.
+- Check the legend colours and progress at 100 %, 150 % and 200 % scaling.
+- Resize/minimise/maximise and confirm the grid, legend and controls remain
+  legible. The main window is fixed-size apart from the Pro Mode height change.
+
+## V5 release verification (automated and operator-reported)
+
+The V5 release was verified on a Linux build host with Go 1.27.4. The operator
+explicitly reports the candidate tested on Windows and authorises release;
+individual native Windows GUI evidence was not independently recorded.
+
+* Root tests cover port validation/default 502, `.1`–`.254` target coverage,
+  local TCP listener Open, closed local TCP port Refused, simulated TCP timeout,
+  local UDP responder Open, silent UDP listener Open/Filtered, platform-dependent
+  unused UDP port handling, UDP cancellation, TCP/UDP classification, protocol
+  switching/reset, stale-session rejection, concurrency bounds, one-time
+  progress, ICMP/transport state isolation, Pro Mode default/visibility, on/off
+  view transitions, dispatch wiring, legend colours and hover formatting.
+* `go test ./...`, `go test -race ./...`, `go vet ./...` and
+  `GOOS=windows GOARCH=amd64 go vet ./...` passed.
+* The Windows ABI test binary compiled.
+* The GUI cross-build produced PE32+ AMD64 GUI artifacts for both modules.
+* `modbus-scanner` tests, race, vet and Windows vet/build passed unchanged.
+* The historical v3 tag, release and artifacts were preserved.
+
+| Artifact | Subsystem | Size | SHA256 |
+| --- | --- | --- | --- |
+| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 3,197,952 bytes | `2be4f182a3977b2090ed55609510aaf00bf491908d60d663f2ed06d36b569d12` |
+| `modbus-scanner.exe` | PE32+ AMD64 GUI (2) | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
+| `modbus-scanner-console.exe` | PE32+ AMD64 console (3) | 2,662,912 bytes | `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d` |
+| `lanmonitor-v5-windows-amd64.zip` | ZIP with both GUI executables side by side | 2,586,130 bytes | `2510a9c11b525029dc25eb7678c934243f0b103bbf24e9a7df336f5dff8be118` |
+
+Both GUI artifacts import only `kernel32.dll` at load time. Pro Mode's Go `net`
+TCP/UDP sockets load the Windows Winsock system DLL on demand; no runtime is
+bundled. `lanmonitor.exe` passes `cmd/verify-pe`; the scanner artifacts pass the
+scanner's `verify-pe`. `SHA256SUMS.txt` covers both executables and the ZIP.
+
+The first field candidate was `lanmonitor.exe`, 2,731,008 bytes, SHA256
+`f9e4e5d9…`. Its Pro Mode check box had no `WM_COMMAND` dispatch, so checking it
+did nothing; the uncalled TCP runner was also dead-code-eliminated. The corrected
+artifact above links the runner and includes the command/custom-message dispatch.
+The size increase is expected. The operator reports the V5 candidate tested;
+individual native click-to-visibility evidence was not independently recorded.
+
+Operator-reported native checks: Pro Mode visibility and height change,
+DPI/resize, real TCP Open/Refused/Timeout behaviour, UDP
+Open/Refused/Open-Filtered behaviour, Winsock ICMP delivery, cancellation
+against a slow dial/read, empty-datagram capture, ICMP-silent hosts, protocol
+switching and the companion launch beside the candidate.
+
 ## Verification performed for v3
 
 The v3 candidate was verified with automated checks only, on a Linux build host:
@@ -345,23 +517,25 @@ virtual interface, not on Windows:
 * Restoring the address promoted the host again on the next sweep.
 * **Stop** ended all traffic: zero echo requests in the following 17 seconds.
 
-Real Windows GUI acceptance, including DPI scaling and behaviour with a mixed
-network, is still pending.
+The operator-reported Windows acceptance covers this release. Individual GUI,
+DPI, packet-capture and mixed-network evidence was not independently recorded.
 
-## Release procedure
+## V5 release procedure
 
-1. Build with the command above from a clean checkout.
+1. Build from a clean checkout with the V5 commands above.
 2. Run the verification commands, including `go run ./cmd/verify-pe`, and record
-   the size and SHA256.
-3. Name the binary `lanmonitor-v3.exe`.
-4. Create `SHA256SUMS.txt` with `sha256sum lanmonitor-v3.exe > SHA256SUMS.txt`.
-5. Attach both files to the release and mark it as a pre-release while Windows
-   acceptance testing is outstanding.
-6. Promote to stable only after documented Windows acceptance and explicit
-   human approval.
-7. For a correction, move the existing `v3` tag to the corrected commit and
-   replace both assets. Record the previous commit and checksum in the release
-   notes. Do not create a new major version for a correction.
+   each size and SHA256.
+3. Name the LAN Monitor asset `lanmonitor.exe`; keep the companion as
+   `modbus-scanner.exe` (Modbus Scanner V1).
+4. Create `lanmonitor-v5-windows-amd64.zip` with both executables side by side
+   and write `SHA256SUMS.txt` for both executables and the ZIP.
+5. Create annotated tag `v5` on the final release commit and publish a stable
+   GitHub release with `lanmonitor.exe`, `modbus-scanner.exe`, the ZIP and
+   `SHA256SUMS.txt`.
+6. Preserve the existing `v0.1.0`, `v2` and `v3` tags and releases. Do not force
+   push or move an existing tag.
+7. Verify the release URL, tag target, asset names, sizes and downloadable
+   checksums after publishing.
 
 ## Known build notes
 

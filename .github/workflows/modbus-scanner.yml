@@ -1,0 +1,82 @@
+name: Modbus Scanner CI
+
+on:
+  push:
+    branches: [main, modbus-scanner-v1]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Modbus Scanner tests (linux)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modbus-scanner
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: modbus-scanner/go.mod
+          cache: false
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-ed:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet (host)
+        run: go vet ./...
+
+      - name: Vet (windows/amd64)
+        run: GOOS=windows GOARCH=amd64 go vet ./...
+
+      - name: Unit tests with race detector
+        run: go test -race ./...
+
+      - name: Cross-build GUI and console artifacts
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+            go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+            go build -trimpath -ldflags="-s -w" -o ../modbus-scanner-console.exe .
+          ls -l ../modbus-scanner.exe ../modbus-scanner-console.exe
+
+      - name: Verify PE headers
+        run: |
+          go run ./cmd/verify-pe ../modbus-scanner.exe
+          go run ./cmd/verify-pe -console ../modbus-scanner-console.exe
+          sha256sum ../modbus-scanner.exe ../modbus-scanner-console.exe
+
+  windows:
+    name: Modbus Scanner tests (windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: modbus-scanner
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: modbus-scanner/go.mod
+          cache: false
+
+      - name: Unit tests
+        run: go test ./...
+
+      - name: Build portable GUI executable
+        shell: bash
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+            go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../modbus-scanner.exe .
+          go run ./cmd/verify-pe ../modbus-scanner.exe
+          sha256sum ../modbus-scanner.exe

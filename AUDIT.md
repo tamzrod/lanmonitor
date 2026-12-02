@@ -1,15 +1,34 @@
-# Source and Win32 audit — Version 3
+# Source and Win32 audit — Version 5
 
 ## Scope
 
-This audit covers the Version 3 source on `feature/version-3`, including the
-Windows-specific `main_windows.go`, the platform-independent `logic.go`,
-`networks.go`, `subnet.go` and `qr.go`, the asset embedding and icon resource,
-the tests, the CI workflow and the release artifact checks. It also covers the
-network-selector correction, the committed-subnet correction and the asset
-integration that republished the v3 prerelease.
-No Windows runtime or GUI acceptance was performed for Version 3; that is the
-purpose of the pre-release.
+This audit covers the **Version 5** release: the Version 3 LAN Monitor base,
+the optional Pro Mode single-port TCP/UDP view, and the independent Modbus
+Scanner V1 companion. It covers the Windows-specific `main_windows.go`, the
+platform-independent `logic.go`, `networks.go`, `subnet.go`, `qr.go`,
+`tcpscan.go` and `udpscan.go`, the asset embedding and icon resource, the tests,
+the CI workflows and the release artifact checks.
+
+The operator explicitly reports the V5 candidate tested and authorises release.
+Individual Windows GUI, DPI, packet-capture, real-network and Winsock ICMP test
+evidence was not independently recorded. Automated host evidence and artifact
+verification are recorded below; the historical Version 3 sections are retained
+as regression evidence.
+
+## V5 release scope
+
+* LAN Monitor V5 is the existing portable Windows AMD64 GUI, with optional
+  Pro Mode for one port and one protocol over the committed `/24`.
+* Pro Mode sends no application payload, performs no protocol or Modbus probe,
+  and never writes. TCP Open means only that a connection succeeded. UDP Open
+  requires a received datagram; UDP silence is Open/Filtered, not closed.
+* Modbus Scanner V1 remains a separate Go module and version. It is optional,
+  read-only and manual, with Modbus TCP function codes 01–04 only.
+* The LAN Monitor right-click launcher resolves `modbus-scanner.exe` beside its
+  own executable, disables the item when absent, starts the companion
+  asynchronously with the selected IPv4 address and no shell, and does not wait.
+* Release assets are `lanmonitor.exe`, `modbus-scanner.exe`, a ZIP with both
+  side by side and `SHA256SUMS.txt`.
 
 ## Release source reconciliation
 
@@ -266,3 +285,151 @@ the release notes and the release evidence.
 * `ptrFromUintptr` is a narrow unsafe conversion for the `WM_NOTIFY` payload; the
   pointer comes from Windows and is used only inside the message handler.
 * Releases are not code-signed, so SmartScreen may warn.
+
+## Pro Mode single-port TCP/UDP scan review
+
+### Scope and isolation
+
+This review covers the optional Pro Mode included in LAN Monitor V5. The
+independent `modbus-scanner` module is preserved as Modbus Scanner V1; its
+correction pass 01–03 and its tests are unchanged.
+
+Pro Mode uses a separate `portScanModel`. It never writes `subnetModel` host
+records, promotion flags, demotion counters, RTTs or monitoring timers. The
+ICMP grid is preserved and is shown again when Pro Mode is unchecked.
+
+### Network behaviour
+
+* Target is the committed IPv4 `/24`, usable addresses `.1`–`.254`, one port.
+  `parseSubnet` still accepts only `/24`; no subnet support was expanded.
+* The port is parsed with the existing `parsePort` (digits only, 1–65535).
+* The scan uses a bounded pool of 32 workers, a 750 ms deadline and an 8 ms
+  start pacing interval. TCP performs one `net.Dialer` attempt per address. UDP
+  sends one empty datagram per address and waits for a reply or error.
+* Each socket is closed immediately. TCP writes and reads no bytes. UDP writes
+  one empty datagram and reads a reply or error. There is no application
+  payload, no Modbus or service probe, no multi-port scan, no polling and no
+  automatic startup scan.
+* `context.Context` cancellation stops new starts and cancels in-flight dials.
+  The scan waits for its workers, then marks every non-terminal address as
+  Cancelled.
+* A TCP Open result is labelled as connectivity only. Timeout/unreachable is a
+  distinct state and is never labelled closed.
+* Refused classification checks both the portable `syscall` errors and the
+  Windows WSA error numbers (`WSAECONNREFUSED`, `WSAEHOSTUNREACH`,
+  `WSAENETUNREACH`, `WSAETIMEDOUT`), because the Windows `syscall` constants
+  are invented application values.
+* The model carries a session number. A subnet change, port change, Stop or
+  Pro Mode off advances or invalidates the session, so late results cannot
+  update a newer view. A separate UI sequence number rejects stale completion
+  messages.
+* Ping/monitor and Pro Mode work cannot overlap: ticking Pro Mode stops ping
+  first, **Scan** and **Monitor mode** are disabled, **Port Scan** waits for a
+  cancelled ping round to drain, and a subnet or protocol change cancels the
+  scan.
+
+### UI and Win32 surface
+
+* **Pro Mode** is a standard `BUTTON` with `BS_AUTOCHECKBOX`, created unchecked.
+  The port label, port `EDIT`, TCP/UDP `COMBOBOX`, **Port Scan** button and
+  protocol legend are hidden at startup with `ShowWindow(SW_HIDE)`.
+* Ticking Pro Mode hides the original hint, shows the advanced controls,
+  disables the ping buttons and increases the client height by 30 logical
+  pixels for the legend. Unticking reverses this and restores the original
+  720×560 client area.
+* The legend and progress strip are painted with the existing `user32`/`gdi32`
+  drawing calls (`CreateSolidBrush`, `FillRect`, `SetTextColor`, `DrawTextW`).
+  No new statically imported DLL, window class, child window or ABI structure
+  is added. Pro Mode's Go `net` TCP/UDP sockets load the Windows Winsock system
+  DLL on demand; no runtime is bundled.
+* `EnableWindow` controls the port edit and Port Scan button. `SetWindowPos` and
+  `AdjustWindowRectEx` resize the existing window without changing its frame
+  style or creating another window.
+* **Stop** cancels an active port scan. Turning Pro Mode off cancels it and
+  restores the ping view. Closing the window closes the port cancellation
+  token.
+* Hover uses the same status line and reports the transport address, protocol,
+  port, state and latency. The Pro Mode and ICMP text paths are separate.
+* The right-click client menu and companion resolution are unchanged.
+  `TestContextMenuContract` still rejects port-scan wording in that menu because
+  Pro Mode is a separate button, not a context-menu action.
+
+### Tests and evidence
+
+Host tests cover port validation/default 502, target coverage, local listener
+Open, local refusal, simulated timeout, cancellation, stale sessions,
+concurrency bounds, one-time progress, TCP/ICMP isolation, default-off
+visibility, distinct state colours, legend labels, hover text and DPI-scaled
+legend bounds. Root and scanner tests, race, host/Windows vet, Windows test
+compilation, GUI cross-builds, PE verification and SHA256 are recorded in
+[BUILD.md](BUILD.md).
+
+The operator reports the V5 candidate tested and authorises release. Individual
+native Windows runtime, GUI, DPI, packet-capture and real-network evidence for
+Pro Mode was not independently recorded.
+
+### Field-test correction: missing Pro Mode dispatch
+
+The first Windows field candidate (`lanmonitor.exe`, 2,731,008 bytes, SHA256
+`f9e4e5d9…`, built from `1c5fdef`) created the Pro Mode check box and hidden
+advanced controls, but checking the box revealed nothing.
+
+Root cause: the source contained `setProMode`, `startPortScan`,
+`handlePortScanDone` and the transport model, but `windowProc` had no `WM_COMMAND`
+cases for `idProMode`, `idPortScan` or `idProPort`, and no cases for
+`wmPortScanProgress` or `wmPortScanDone`. The native check box changed state, but
+no Pro Mode handler ran. The unreferenced runner was also dead-code-eliminated
+from that build.
+
+The correction adds the missing command and custom-message dispatch, a
+port-scan branch for **Stop**, an `EN_CHANGE` path for the port edit and a
+`proMode` guard for ping timers. `setProMode` now applies the pure
+`proModeViewFor` transition, so the on/off visibility, ping enablement and
+window height are covered by host tests. `TestProModeWindowDispatchWiring`
+guards the exact `WM_COMMAND`/custom-message wiring that the field test exposed.
+
+Corrected artifact: `lanmonitor.exe`, 3,177,472 bytes, SHA256
+`8c97d807…`. The size increase is consistent with the TCP runner and Go `net`
+code now being linked instead of eliminated. This is build evidence, not native
+GUI evidence; the Windows click-to-visibility check is operator-reported for V5,
+not independently recorded.
+
+### Pro Mode UDP extension
+
+The TCP-only Pro Mode was extended with a compact TCP/UDP selector. The
+selector is a `COMBOBOX` with `CBS_DROPDOWNLIST`, visible only in Pro Mode,
+defaulting to TCP. Its `CBN_SELCHANGE` notification cancels an active scan,
+resets the target and clears the old results.
+
+The transport model now stores canonical subnet, port and protocol in one
+session. `EnsureTarget` starts a new session when any of the three changes, so a
+late TCP result cannot update a UDP view and vice versa.
+
+TCP and UDP share the bounded worker pool, 8 ms pacing and context cancellation.
+TCP still performs one connect attempt per address. UDP performs exactly one
+empty datagram send per address, then waits for a reply or an error until the
+750 ms deadline. No protocol payload, retries or service identification is
+used.
+
+UDP classification is deliberately conservative:
+
+* a received datagram is Open, including a zero-length reply;
+* `ECONNREFUSED`/`WSAECONNREFUSED` and `ECONNRESET`/`WSAECONNRESET` are
+  Refused, representing an attributable ICMP port-unreachable or refusal;
+* a read deadline with no error attribution is Open/Filtered, not closed;
+* a dial/write deadline is Timeout;
+* other unreachable/errors are Error.
+
+A context watcher closes the connected UDP socket so **Stop**, protocol change,
+subnet change or window close does not wait for the full read deadline.
+
+Tests cover a local UDP responder, a silent local listener, an unused local port
+(platform-dependent ICMP delivery), UDP cancellation, read/write classification,
+protocol resets and protocol-specific legend/hover/counts. The host suite passes
+with `go test` and `go test -race`; Windows vet and test compilation pass.
+
+Windows Winsock ICMP delivery and packet-capture proof of the single empty
+datagram are operator-reported for V5; individual evidence was not independently
+recorded. If Windows suppresses the ICMP error, the result stays Open/Filtered
+rather than being reported as closed. The static import table remains
+`kernel32.dll` only; Winsock is loaded on demand.

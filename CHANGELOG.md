@@ -1,6 +1,86 @@
 # Changelog
 
-## v3 - unreleased
+## v5 — 2026-12-02
+
+LAN Monitor V5 releases the optional Pro Mode TCP/UDP scanner and the
+independent **Modbus Scanner V1** companion. The operator explicitly reports the
+V5 candidate tested and authorises release; individual native test evidence was
+not independently recorded. Version 3 host actions and Version 2 adaptive
+monitoring are preserved.
+
+### Added
+
+* **Pro Mode** check box, off at startup. Its port, **TCP/UDP** selector,
+  **Port Scan** button and legend are hidden until it is ticked.
+* Editable port default `502`, validated 1–65535, and a compact protocol
+  selector defaulting to TCP.
+* Manual scan of the committed `/24` usable addresses `.1`–`.254` for one port
+  and one protocol, including hosts that do not answer ICMP.
+* TCP mode: one bounded connect attempt per address. UDP mode: one generic empty
+  datagram per address, with no protocol payload and no retries.
+* Bounded 32-worker pool, 750 ms deadlines, 8 ms start pacing, cancellation and
+  prompt socket close. No protocol probe, multi-port scan, polling or write.
+* TCP states: Open, Refused, Timeout/unreachable, Cancelled, Error, Scanning and
+  Not scanned. UDP adds Open/Filtered for silence and keeps other errors
+  distinct; a UDP send is never treated as proof of open.
+* Protocol-specific legend, progress strip and hover text with address,
+  protocol, port, state and latency.
+* Separate transport result model with protocol in its target/session. ICMP host
+  records, promotion, demotion and monitoring timers are not modified.
+* Tests for TCP and UDP local responders, silent listeners, unused ports,
+  cancellation, protocol switching, stale sessions, concurrency, progress,
+  state isolation, default visibility, colours and hover text.
+
+### Changed
+
+* Ticking Pro Mode stops ping/monitor first, disables **Scan** and **Monitor
+  mode**, and leaves monitoring off. Monitoring is never silently resumed.
+* **Stop** cancels an active port scan. Unticking Pro Mode cancels the scan,
+  hides the advanced controls, restores the original 720×560 client area and
+  shows the preserved ping grid.
+* A subnet, port or protocol change cancels the scan and resets the view.
+* The Pro Mode window height grows by 30 logical pixels for the legend and
+  scales with DPI.
+
+### Fixed
+
+* Pro Mode check box appeared to do nothing in the first Windows field build.
+  The `WM_COMMAND` cases for the check box, port edit and **Port Scan** button,
+  the custom progress/completion messages and the **Stop** branch were missing.
+  Added them, plus a `proMode` timer guard and regression tests for the on/off
+  view transition and dispatch wiring.
+
+### Companion
+
+* **Modbus Scanner V1** is released as `modbus-scanner.exe` beside
+  `lanmonitor.exe`. It remains version 1, has its own Go module and is optional.
+* The companion is read-only, manual and limited to Modbus TCP function codes
+  01–04. It has no writes, RTU serial, RTU-over-TCP, polling, automatic
+  network-wide discovery or startup traffic.
+* The LAN Monitor right-click **Modbus TCP Scanner** item is enabled only when
+  the companion is beside `lanmonitor.exe`; it starts asynchronously with the
+  selected IPv4 address and no shell.
+
+### Limitations
+
+* One port and one protocol at a time; no service identification and no Modbus
+  probing in Pro Mode.
+* TCP Open only proves that a connection succeeded.
+* UDP Open requires a received reply. UDP Open/Filtered means silence, not proof
+  of open or closed.
+* Windows may suppress or delay ICMP port-unreachable errors. Native GUI, DPI,
+  Winsock ICMP, packet-capture and real-network acceptance is operator-reported;
+  individual evidence was not independently recorded.
+
+### Artifacts
+
+| Asset | Size | SHA256 |
+| --- | ---: | --- |
+| `lanmonitor.exe` | 3,197,952 bytes | `2be4f182a3977b2090ed55609510aaf00bf491908d60d663f2ed06d36b569d12` |
+| `modbus-scanner.exe` | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
+| `lanmonitor-v5-windows-amd64.zip` | 2,586,130 bytes | `2510a9c11b525029dc25eb7678c934243f0b103bbf24e9a7df336f5dff8be118` |
+
+## v3 - released
 
 Host actions and release identity. Version 2's adaptive monitoring is preserved
 unchanged.

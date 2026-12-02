@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -306,13 +307,13 @@ func TestStateColorsAreDistinct(t *testing.T) {
 }
 
 func TestVersionIdentity(t *testing.T) {
-	if appVersion != 3 {
-		t.Errorf("appVersion = %d, want 3", appVersion)
+	if appVersion != 5 {
+		t.Errorf("appVersion = %d, want 5", appVersion)
 	}
 	if appName != "LAN Monitor" {
 		t.Errorf("appName = %q", appName)
 	}
-	if title := windowTitle(); title != "LAN Monitor — Version 3" {
+	if title := windowTitle(); title != "LAN Monitor — Version 5" {
 		t.Errorf("title = %q", title)
 	}
 }
@@ -543,6 +544,7 @@ func TestContextMenuContract(t *testing.T) {
 		{"Custom Port", actionCustomPort},
 		{"Continuous Ping", actionContinuousPing},
 		{"Copy IP Address", actionCopyIP},
+		{"Modbus TCP Scanner", actionModbusScanner},
 	}
 	if len(contextMenuItems) != len(want) {
 		t.Fatalf("context menu has %d items, want %d", len(contextMenuItems), len(want))
@@ -558,6 +560,9 @@ func TestContextMenuContract(t *testing.T) {
 		seen[item.ID] = true
 	}
 	for _, item := range contextMenuItems {
+		if item.Action == actionModbusScanner {
+			continue
+		}
 		lower := strings.ToLower(item.Label)
 		for _, bad := range []string{"traceroute", "tracert", "scan", "donate", "payment", "qr"} {
 			if strings.Contains(lower, bad) {
@@ -586,7 +591,7 @@ func TestAboutIdentity(t *testing.T) {
 	if aboutQuote != "Gwapong Pilipino Taas Noo Kahit Kanino!" {
 		t.Errorf("aboutQuote = %q", aboutQuote)
 	}
-	if got := windowTitle(); got != "LAN Monitor — Version 3" {
+	if got := windowTitle(); got != "LAN Monitor — Version 5" {
 		t.Errorf("windowTitle() = %q", got)
 	}
 }
@@ -594,7 +599,7 @@ func TestAboutIdentity(t *testing.T) {
 func TestUnavailableMessages(t *testing.T) {
 	actions := []clientAction{
 		actionHTTP, actionHTTPS, actionSSH, actionTelnet, actionRDP,
-		actionSMB, actionCustomPort, actionContinuousPing, actionCopyIP,
+		actionSMB, actionCustomPort, actionContinuousPing, actionCopyIP, actionModbusScanner,
 	}
 	for _, action := range actions {
 		msg := unavailableMessage(action)
@@ -639,6 +644,37 @@ func TestHostAtRejectsOutsideGrid(t *testing.T) {
 	for _, tc := range tests {
 		if got, ok := hostAt(tc.x, tc.y); ok {
 			t.Errorf("hostAt(%d,%d) = %d, want miss", tc.x, tc.y, got)
+		}
+	}
+}
+
+func TestCompanionPathAndArgs(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Program Files", "LAN Monitor")
+	exe := filepath.Join(dir, "lanmonitor.exe")
+	got := companionPath(exe)
+	want := filepath.Join(dir, "modbus-scanner.exe")
+	if got != want {
+		t.Fatalf("companionPath(%q) = %q, want %q", exe, got, want)
+	}
+	if filepath.Base(got) != companionName {
+		t.Fatalf("companion basename = %q", filepath.Base(got))
+	}
+	args := companionArgs("192.168.1.5")
+	if len(args) != 2 || args[0] != "--ip" || args[1] != "192.168.1.5" {
+		t.Fatalf("companionArgs = %v", args)
+	}
+	c, err := buildClientCommand(actionModbusScanner, "192.168.1.5", customPort{})
+	if err != nil {
+		t.Fatalf("buildClientCommand: %v", err)
+	}
+	if c.Kind != launchProcess || c.Target != companionName || len(c.Args) != 2 || c.Args[0] != "--ip" || c.Args[1] != "192.168.1.5" {
+		t.Fatalf("companion command = %+v", c)
+	}
+	for _, part := range append([]string{c.Target}, c.Args...) {
+		for _, bad := range []string{"cmd", "/c", "&", "|", ";", "`", "$", ">", "<", "\n", "\r"} {
+			if strings.Contains(part, bad) {
+				t.Errorf("companion part %q contains shell syntax %q", part, bad)
+			}
 		}
 	}
 }
