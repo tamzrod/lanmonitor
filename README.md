@@ -1,5 +1,8 @@
 # LAN Monitor — Portable Real-Time IPv4 Subnet Monitor for Windows
 
+> **WARNING: V4 — UNSTABLE / NOT RECOMMENDED FOR DOWNLOAD.**
+> V4 is an experimental development build pending Windows field acceptance. Known runtime issues may cause unexpected application closure. Do not use it for production monitoring. Use [stable Version 3](https://github.com/tamzrod/lanmonitor/releases/tag/v3) instead.
+
 A single-file Windows GUI utility that shows which hosts in one IPv4 subnet
 answer ICMP echo requests, then keeps watching the ones that do.
 
