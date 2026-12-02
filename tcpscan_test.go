@@ -435,13 +435,20 @@ func TestPortLegendAndHoverText(t *testing.T) {
 	if len(portLegendItemsFor(protoUDP)) == 0 {
 		t.Fatal("empty UDP port legend")
 	}
+	udpScanning := false
 	for _, item := range portLegendItemsFor(protoUDP) {
 		if item.State == portOpenFiltered && item.Label != "Open/Filtered" {
 			t.Fatalf("UDP ambiguity label = %q", item.Label)
 		}
+		if item.State == portScanning {
+			udpScanning = true
+		}
 		if item.State.String() == "Closed" || item.Label == "Closed" {
 			t.Fatalf("UDP legend must not call a timeout/refusal closed: %+v", item)
 		}
+	}
+	if !udpScanning {
+		t.Fatal("UDP legend does not explain the Scanning colour")
 	}
 	for _, item := range portLegendItemsFor(protoTCP) {
 		if item.Label == "" {

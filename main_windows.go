@@ -1140,7 +1140,7 @@ func drawPortLegend(hdc uintptr) {
 	}
 
 	progress := fmt.Sprintf("%d / %d", snapshot.Counts.Done, hostLast)
-	pr := rect{int32(px(630)), int32(y), int32(px(clientWidth - 12)), int32(y + px(20))}
+	pr := rect{int32(px(650)), int32(y), int32(px(clientWidth - 12)), int32(y + px(20))}
 	call(user32, "DrawTextW", hdc, progress, len(progress), unsafe.Pointer(&pr), uintptr(dtLegend|dtRight))
 	if oldFont != 0 {
 		call(gdi32, "SelectObject", hdc, oldFont)

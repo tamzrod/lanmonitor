@@ -384,7 +384,7 @@ The Pro Mode development candidate was verified on a Linux build host with Go
 
 | Artifact | Subsystem | Size | SHA256 |
 | --- | --- | --- | --- |
-| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 3,197,952 bytes | `20ccbefdf97c8d9bd210b2c88c2d576f63d12075b21a89fffb6924c7969bb49b` |
+| `lanmonitor.exe` | PE32+ AMD64 GUI (2), icon resource 1 with 7 images | 3,197,952 bytes | `89b2dbdb190834f84bcae5be40621b7f77fa0b67a8ca5ebc9af318219fd7bd6a` |
 | `modbus-scanner.exe` | PE32+ AMD64 GUI (2) | 2,662,912 bytes | `89d666e6dcd4b639449d81b69e25b72a2fd0a7f7b20c1789bbc994f6dd0b8f07` |
 | `modbus-scanner-console.exe` | PE32+ AMD64 console (3) | 2,662,912 bytes | `828165f641a8c5705aed68e13642c6bbcf45a7682b4a94b9b5476e1c17135f1d` |
 

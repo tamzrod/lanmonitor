@@ -527,6 +527,7 @@ var udpPortLegendItems = []portLegendItem{
 	{"Open/Filtered", portOpenFiltered},
 	{"Timeout", portTimeout},
 	{"Unscanned", portUnscanned},
+	{"Scanning", portScanning},
 	{"Cancelled", portCancelled},
 	{"Error", portError},
 }
