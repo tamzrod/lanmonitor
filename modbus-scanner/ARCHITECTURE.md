@@ -41,6 +41,8 @@ dependency or external runtime.
 | `unit.go` | Unit ID discovery and conservative fallback |
 | `registers.go` | Adaptive full-range register/bit scan engine |
 | `mapping.go` | 256×256 mapping, view transform, colours, minimap geometry |
+| `sort.go` | Table sort comparators, direction toggle and identity lookup |
+| `layout.go` | Pane sizes, splitter rectangles, drag clamps and control layout |
 | `win32_windows.go` | Win32/GDI bindings and helpers |
 | `ui_windows.go` | Window, controls, operations, painting, hover, DPI |
 | `main_windows.go` | Entry point, command-line `--ip`, UI startup |
@@ -245,35 +247,59 @@ remaining addresses stay unscanned or unresolved.
 * Layout uses 96-DPI units scaled by the monitor DPI. `WM_DPICHANGED` updates the
   scale, fonts, control positions and painting.
 
+### 8.1 Resizable panes, sorting and TCP Stop
+
+The window is divided into three vertical panes above the map: Port Discovery,
+Unit ID/Scan Test, and Register Discovery. Two horizontal splitters resize the
+first two panes; a vertical splitter divides Unit ID from Scan Test. Pane sizes
+are kept in 96-DPI logical units and clamped by `normalizePaneSizes`, so the map
+keeps a minimum height and each pane keeps usable controls. Dragging uses
+`SetCapture`/`ReleaseCapture`; `WM_CAPTURECHANGED` clears a lost drag. The
+default Unit ID list height is at least five data rows at normal DPI. ListView
+columns are resizable because the header is no longer marked no-sort.
+
+Both discovery tables keep a `sortState` (`column`, `ascending`). Clicking a
+header toggles direction and updates the header with `▲`/`▼`. Comparators are
+pure: port and unit are numeric, latency uses `time.Duration`, and status/detail
+use explicit rank or case-insensitive text. New results are inserted by binary
+search when a sort is active; the selected row is restored by port/unit
+identity. Sorting never changes scan scheduling.
+
+The dedicated **Stop** beside **Test TCP** is enabled only while `opTCP` is
+active. It cancels the same context used by the dial, disables itself, and the
+result is accepted only if the operation was not cancelled. The final status is
+`Cancelled`, not a late success or failure.
+
 ## 9. UI mockup
 
 ```
-+---------------------------------------------------------------------------------------+
-| IP [192.168.1.10]  Port [502]  [Test TCP]  Status: TCP connected, 1.8 ms               |
-| Ports [1] to [65535] [Scan Ports]  open 2  filtered 0  closed 65533                   |
-| +-----------------------------------------------------------------------------------+ |
-| | Port | TCP | Modbus             | Latency | Detail                                | |
-| | 502  | yes | confirmed FC03     | 1.8 ms  | unit 1, 1 register                    | |
-| +-----------------------------------------------------------------------------------+ |
-| Unit ID [1] [Scan Unit ID]          | Workers [1 v] [Scan Registers] [Stop] [Fit]    |
-| +-------------------------------+   | Progress [############........] 12345/65536    |
-| | Unit | Result | Latency       |   |                                                |
-| | 1    | OK     | 2.1 ms        |   |                                                |
-| +-------------------------------+   |                                                |
-| FC [03 v] Offset [0] Count [1]      |                                                |
-| [Scan Test]                         |                                                |
-| +-------------------------------+   |                                                |
-| | raw / hex / values / error    |   |                                                |
-| +-------------------------------+   |                                                |
-|                                                                                       |
-| +-------------------------------- register map ------------------------------------+ |
-| |                                                                       +---------+ | |
-| |                                                                       | minimap | | |
-| |                                                                       +---------+ | |
-| +-----------------------------------------------------------------------------------+ |
-| Status: offset 12345 | FC03 | unit 1 | valid | 0x1234 (4660) | 2026-12-02 04:10:00    |
-+---------------------------------------------------------------------------------------+
++-----------------------------------------------------------------------------------------+
+| IP [192.168.1.10] Port [502] [Test TCP] [Stop] Status: TCP connected, 1.8 ms             |
+| Ports [1] to [65535] [Scan Ports]  open 2  filtered 0  closed 65533                     |
+| +-------------------------------------------------------------------------------------+ |
+| | Port ▲ | TCP | Modbus             | Latency | Detail                                | |
+| | 502    | yes | confirmed FC03     | 1.8 ms  | unit 1, 1 register                    | |
+| +-------------------------------------------------------------------------------------+ |
+| ================================ draggable splitter ================================== |
+| Unit ID [1] [Scan Unit ID]       || FC [03 v] Offset [0] Count [1] [Scan Test]        |
+| +------------------------------+ || +-------------------------------------------------+ |
+| | Unit | Result | Latency      | || | raw / hex / values / error                      | |
+| | 1    | OK     | 2.1 ms       | || |                                                 | |
+| | 2    | OK     | 2.4 ms       | || |                                                 | |
+| +------------------------------+ || +-------------------------------------------------+ |
+| ================================ draggable splitter ================================== |
+| Workers [1 v] [Scan Registers] [Stop] [Fit] Progress [############........] 12345/65536 |
+| +-------------------------------------------------------------------------------------+ |
+| | register map                                                        +-------------+ | |
+| |                                                                     |   minimap   | | |
+| |                                                                     +-------------+ | |
+| +-------------------------------------------------------------------------------------+ |
+| Status: offset 12345 | FC03 | unit 1 | valid | 0x1234 (4660) | 2026-12-02 04:10:00      |
++-----------------------------------------------------------------------------------------+
 ```
+
+The `||` and `====` lines are draggable splitters, not fixed borders. Header
+arrows show the active sort; clicking the same header toggles direction.
 
 ## 10. LAN Monitor companion integration
 
@@ -313,3 +339,12 @@ companion only pre-fills the IP field; it does not scan at startup.
   bytes; otherwise one bad response corrupts the next request.
 * Use a colour bitmap created from the window DC and a double-buffered paint;
   monochrome memory DCs lose colour and flicker.
+* A dedicated Stop needs its own enabled state. Reusing a global Stop button
+  leaves it live when idle and makes cancellation ambiguous.
+* Reject a cancelled operation's result at the point where it is stored, not
+  only when it is displayed. A late dial can otherwise overwrite `Cancelled`.
+* Keep pane geometry in a pure function. It can be tested for five rows,
+  minimums, splitter hits and DPI scaling without a Windows desktop.
+* Sort by typed values (`int`, `time.Duration`), not formatted strings, and
+  insert live results by binary search so an active sort does not rebuild the
+  whole table on every result.

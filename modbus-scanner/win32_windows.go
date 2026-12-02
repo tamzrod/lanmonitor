@@ -26,6 +26,7 @@ const (
 	wmClose          = 0x0010
 	wmEraseBkgnd     = 0x0014
 	wmGetMinMaxInfo  = 0x0024
+	wmSetCursor      = 0x0020
 	wmSetFont        = 0x0030
 	wmNotify         = 0x004E
 	wmCtlColorEdit   = 0x0133
@@ -36,10 +37,12 @@ const (
 	wmMouseMove      = 0x0200
 	wmLButtonDown    = 0x0201
 	wmLButtonUp      = 0x0202
+	wmCaptureChanged = 0x0215
 	wmMouseWheel     = 0x020A
 	wmDpiChanged     = 0x02E0
 
-	nmDblClk = 0xFFFFFFFD
+	nmDblClk       = 0xFFFFFFFD
+	lvnColumnClick = 0xFFFFFF94
 
 	wsChild        = 0x40000000
 	wsVisible      = 0x10000000
@@ -85,6 +88,9 @@ const (
 	lvmSetExtendedListViewStyle = lvmFirst + 54
 	lvmInsertItemW              = lvmFirst + 77
 	lvmInsertColumnW            = lvmFirst + 97
+	lvmEnsureVisible            = lvmFirst + 13
+	lvmSetItemState             = lvmFirst + 43
+	lvmSetColumnW               = lvmFirst + 96
 	lvmSetItemTextW             = lvmFirst + 116
 	lvifText                    = 0x0001
 	lvifParam                   = 0x0004
@@ -94,6 +100,8 @@ const (
 	lvcfSubItem                 = 0x0008
 	lvcfmtLeft                  = 0x0000
 	lvniSelected                = 0x0002
+	lvisFocused                 = 0x0001
+	lvisSelected                = 0x0002
 
 	pbmSetPos     = 0x0402
 	pbmSetRange32 = 0x0406
@@ -328,6 +336,25 @@ func addListViewRow(hwnd uintptr, row int, values []string) {
 		call(user32, "SendMessageW", hwnd, lvmSetItemTextW, uintptr(row), unsafe.Pointer(&sub))
 		runtime.KeepAlive(text)
 	}
+}
+
+func setListViewColumnText(hwnd uintptr, index int, text string) {
+	text16, err := syscall.UTF16PtrFromString(text)
+	if err != nil {
+		return
+	}
+	col := lvColumn{Mask: lvcfText, PszText: uintptr(unsafe.Pointer(text16))}
+	call(user32, "SendMessageW", hwnd, lvmSetColumnW, uintptr(index), unsafe.Pointer(&col))
+	runtime.KeepAlive(text16)
+}
+
+func selectListViewRow(hwnd uintptr, row int) {
+	if row < 0 {
+		return
+	}
+	item := lvItem{State: lvisSelected | lvisFocused, StateMask: lvisSelected | lvisFocused}
+	call(user32, "SendMessageW", hwnd, lvmSetItemState, uintptr(row), unsafe.Pointer(&item))
+	call(user32, "SendMessageW", hwnd, lvmEnsureVisible, uintptr(row), 1)
 }
 
 func clearListView(hwnd uintptr) {

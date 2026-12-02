@@ -23,7 +23,8 @@ startup.
 
 In scope:
 
-* TCP reachability test for an editable IPv4 address and port (default 502).
+* TCP reachability test for an editable IPv4 address and port (default 502),
+  with a dedicated Stop for an in-flight dial.
 * User-initiated bounded TCP port scan, with Modbus confirmation only on open
   ports and 502 tried first when it is in range.
 * Unit ID discovery for IDs 1–247 and 255, with conservative gateway load.
@@ -33,6 +34,7 @@ In scope:
   illegal-address subdivision.
 * Fixed 256×256 address map, zoom, pan, Fit, square minimap, hover details and
   per-monitor DPI.
+* Resizable discovery panes with three splitters and sortable Port/Unit tables.
 * Optional LAN Monitor right-click launcher that resolves the companion beside
   the LAN Monitor executable.
 
@@ -42,21 +44,46 @@ registry changes, administrator rights and startup network activity.
 
 ## Acceptance state
 
-V1 is a field candidate. Automated evidence on 2026-12-02: 75 test functions
+V1 is a field candidate. Automated evidence on 2026-12-02: 93 test functions
 pass on the Linux host, the race detector passes, the Windows test binary
 compiles, `go vet` passes on both host and Windows, and both GUI and console
-AMD64 PE32+ artifacts pass `cmd/verify-pe`. The GUI artifact is 2,574,848 bytes
-with SHA256 `cb8c0e486b484415f72408421cb3c1da0d1f9d969378ac44eb6be92acc9c6bfa`.
+AMD64 PE32+ artifacts pass `cmd/verify-pe`. The GUI artifact is 2,662,912 bytes
+with SHA256 `be11ff9d5070a015b4a777eba7c6d92cca6de6ca50bb846f5f38e67ec497d052`.
 
-Native Windows GUI, DPI, list-view, painting and real-device acceptance is
-pending and must not be claimed until it is actually performed.
+Native Windows GUI, DPI, splitter dragging, list-view sorting, painting and
+real-device acceptance is pending and must not be claimed until it is actually
+performed.
 
-## Field-test TODO
+## Field-test correction pass 01–03
 
-- [ ] **TODO 01 — TCP Test cancellation.** Add a dedicated Stop button beside Test TCP. Cancel an in-flight TCP connectivity test immediately, close any associated socket, restore controls, show Cancelled status and reject late results. Keep Stop disabled when no TCP test is active. Verify on native Windows with a slow/unresponsive target. Do not change other scan controls.
+The operator authorised three corrections after the first field test. All three
+are implemented and host-tested. Native Windows field verification remains
+pending.
 
-- [ ] **TODO 02 — Resizable UI panels.** Add draggable horizontal splitters between Port Discovery, Unit ID Discovery/Scan Test, and Register Discovery sections. Add a draggable vertical splitter between Unit ID Discovery and Scan Test. Default Unit ID table height must show at least five data rows at normal DPI and sufficient window size. Allow resizing table columns. Enforce minimum pane sizes so controls remain usable; preserve square register-map geometry, minimap and correct hit testing. Verify native Windows dragging, resizing, DPI changes and active-scan responsiveness. Approved design.
+* **TODO 01 — TCP Test cancellation: implemented.** A dedicated **Stop** button
+  sits beside **Test TCP**. It is disabled when no TCP test is active, cancels
+  the in-flight context (including the dial), closes the socket path, restores
+  controls, displays `Cancelled`, and rejects a late result. Covered by
+  `TestTestTCPCancellation` and `TestLateTCPResultRejected`.
+* **TODO 02 — Resizable UI panels: implemented.** Two horizontal splitters
+  separate Port Discovery, Unit ID/Scan Test, and Register Discovery. A vertical
+  splitter separates Unit ID Discovery from Scan Test. Pane sizes are clamped to
+  minimums; the default Unit ID list shows at least five data rows at normal DPI;
+  columns are resizable; the square map, minimap and hit testing are preserved.
+  Covered by layout, splitter-hit, drag-clamp and map-geometry tests.
+* **TODO 03 — Sortable tables: implemented.** Port and Unit table headers toggle
+  ascending/descending and show an arrow. Port and unit sort numerically, latency
+  sorts by `time.Duration`, and status/detail use explicit ordering. Selection
+  is preserved by port/unit identity, and new results are inserted into the
+  active sort. Covered by comparator, toggle, insert-order and identity tests.
 
-- [ ] **TODO 03 — Sortable tables.** Make Port Discovery and Unit ID Discovery table column headers clickable for ascending/descending sorting. Show direction indicator; toggle direction on repeated click. Sort port/unit numerically, latency by actual duration (not formatted text), status/detail by meaningful text or status ordering. Preserve selected row by stable identity and active sort as new scan results arrive; avoid UI stalls and do not alter actual scan scheduling. Verify sorting during and after scanning on Windows.
+Native Windows field checks still required:
 
-Correction pass for TODO 01–03 is authorized. Native Windows launch and initial TCP/Modbus discovery were observed by the operator; full runtime acceptance remains pending.
+* Slow/unresponsive TCP target: press **Stop** during the dial; confirm prompt
+  cancellation, `Cancelled`, no late status, and controls restored.
+* Drag all three splitters during and between scans; resize the window and move
+  it between DPI scales; confirm minimum panes, five Unit ID rows at 100%, map
+  squareness, minimap viewport and hit testing.
+* Sort both tables during and after scanning; confirm direction arrows, numeric
+  port/unit order, duration latency order, status/detail order, selected-row
+  identity and no UI stall.

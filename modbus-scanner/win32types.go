@@ -42,6 +42,16 @@ type (
 		IDFrom   uintptr
 		Code     uint32
 	}
+	nmlistView struct {
+		Hdr       nmhdr
+		IItem     int32
+		ISubItem  int32
+		UNewState uint32
+		UOldState uint32
+		UChanged  uint32
+		PtAction  point
+		LParam    uintptr
+	}
 	initCommonControlsEx struct {
 		Size uint32
 		ICC  uint32

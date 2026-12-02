@@ -347,10 +347,30 @@ type tcpResult struct {
 
 // testTCP only proves that a TCP connection can be established.
 func testTCP(ctx context.Context, ip string, port int, timeout time.Duration) tcpResult {
+	return testTCPWithDial(ctx, ip, port, timeout, nil)
+}
+
+type dialContextFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// acceptTCPResult rejects a dial result that arrived after the user cancelled.
+func acceptTCPResult(cancelled bool, r tcpResult) (tcpResult, bool) {
+	if cancelled {
+		return tcpResult{}, false
+	}
+	return r, true
+}
+
+func testTCPWithDial(ctx context.Context, ip string, port int, timeout time.Duration, dial dialContextFunc) tcpResult {
 	addr := net.JoinHostPort(ip, fmt.Sprintf("%d", port))
-	dialer := net.Dialer{Timeout: timeout}
 	start := time.Now()
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	var conn net.Conn
+	var err error
+	if dial != nil {
+		conn, err = dial(ctx, "tcp", addr)
+	} else {
+		dialer := net.Dialer{Timeout: timeout}
+		conn, err = dialer.DialContext(ctx, "tcp", addr)
+	}
 	latency := time.Since(start)
 	if err != nil {
 		return tcpResult{Kind: classifyNetError(ctx, err), Err: err}

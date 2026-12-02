@@ -31,9 +31,9 @@ only parses `--ip` and fills a text field.
 | DLL | Entry points | Purpose |
 | --- | --- | --- |
 | `kernel32.dll` | `GetModuleHandleW` | module instance |
-| `user32.dll` | window class, window/control creation, message loop, painting, mouse, timer, DPI, menu and list-view notifications | GUI |
+| `user32.dll` | window class, window/control creation, message loop, painting, mouse, mouse capture, cursor, timer, DPI, menu and list-view notifications | GUI, splitter dragging, sortable headers |
 | `gdi32.dll` | fonts, brushes, pens, memory DC, compatible bitmap, `SetDIBits`, `StretchBlt`, `BitBlt`, text | map and double-buffered painting |
-| `comctl32.dll` | `InitCommonControlsEx` | ListView and progress bar classes |
+| `comctl32.dll` | `InitCommonControlsEx` | ListView and progress bar classes; column-text, item-state and ensure-visible messages |
 
 All are Windows system DLLs. No third-party runtime is loaded. No registry,
 service, scheduled task or installer API is used.
@@ -42,8 +42,8 @@ service, scheduled task or installer API is used.
 
 * Structs passed to Win32 by pointer are ABI-tested on the Windows test build:
   `rect`, `point`, `msg`, `wndClass`, `paintStruct`, `nmhdr`,
-  `initCommonControlsEx`, `lvColumn`, `lvItem`, `bitmapInfoHeader`,
-  `bitmapInfo`.
+  `nmlistView`, `initCommonControlsEx`, `lvColumn`, `lvItem`,
+  `bitmapInfoHeader`, `bitmapInfo`.
 * Strings become NUL-terminated UTF-16 buffers in the `call` helper and are kept
   alive until the call returns.
 * `WM_NOTIFY` pointers are used only while the message is handled.
@@ -83,13 +83,32 @@ service, scheduled task or installer API is used.
 * No third-party module in the scanner's `go.mod`.
 * No embedded binary assets, no external image files, no database.
 
+## Correction pass 01–03 review
+
+* **TCP Stop:** a dedicated button is enabled only for `opTCP`. It calls the
+  existing context cancellation path, disables itself, shows `Cancelled`, and
+  the worker stores a dial result only when `acceptTCPResult` accepts it. No
+  scan scheduling or protocol code changed. Host tests cover cancellation and
+  late-result rejection.
+* **Splitters:** the layout is computed by a pure `computeLayout` function with
+  clamped logical pane sizes. Mouse capture is released on button-up and on
+  `WM_CAPTURECHANGED`; minimums are enforced; the map view is recomputed through
+  the existing transform. No scan state is touched. Host tests cover pane
+  bounds, five Unit ID rows, splitter hit testing, drag clamps and square map
+  geometry.
+* **Sorting:** comparators are pure functions. Ports and units use numeric
+  order, latency uses `time.Duration`, and status/detail use explicit rank/text
+  order. Header clicks only reorder the in-memory rows and ListView; live
+  results are inserted by binary search. Selection is restored by port/unit
+  identity. No scan scheduling, request pacing or read-only code changed.
+
 ## Evidence
 
 Performed on 2026-12-02 with Go 1.27.4:
 
 * `gofmt -l .` produced no output.
 * `go vet ./...` and `GOOS=windows GOARCH=amd64 go vet ./...` passed.
-* `go test -count=1 ./...` passed 75 test functions; `go test -race -count=1 ./...`
+* `go test -count=1 ./...` passed 93 test functions; `go test -race -count=1 ./...`
   passed.
 * `GOOS=windows GOARCH=amd64 go test -c -o /dev/null .` compiled the Windows
   test binary, including the ABI checks.
@@ -99,10 +118,10 @@ Performed on 2026-12-02 with Go 1.27.4:
   subsystem 3 for the console build.
 * The PE import table contains only `kernel32.dll`; the other system DLLs are
   loaded lazily at runtime.
-* GUI artifact: 2,574,848 bytes, SHA256
-  `cb8c0e486b484415f72408421cb3c1da0d1f9d969378ac44eb6be92acc9c6bfa`.
-* Console artifact: 2,574,848 bytes, SHA256
-  `b1236d2865f152cf8d219282a198736de4b920cbd3ead67ab53375d580bb88b5`.
+* GUI artifact: 2,662,912 bytes, SHA256
+  `be11ff9d5070a015b4a777eba7c6d92cca6de6ca50bb846f5f38e67ec497d052`.
+* Console artifact: 2,662,912 bytes, SHA256
+  `9afee106e1c5ace9ef3be027d02d6955d6219306475e51498624001a4e569ee7`.
 
 Native Windows GUI, DPI, list-view, painting and real-device acceptance is
 **pending** and is not claimed here.

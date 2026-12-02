@@ -301,3 +301,37 @@ func TestTestTCP(t *testing.T) {
 		t.Fatalf("closed testTCP = %+v", closed)
 	}
 }
+
+func TestTestTCPCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	done := make(chan tcpResult, 1)
+	go func() {
+		done <- testTCPWithDial(ctx, "127.0.0.1", 502, 10*time.Second,
+			func(ctx context.Context, network, addr string) (net.Conn, error) {
+				close(started)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			})
+	}()
+	<-started
+	cancel()
+	select {
+	case r := <-done:
+		if r.Kind != outcomeCancelled {
+			t.Fatalf("cancelled TCP test kind = %v, want %v", r.Kind, outcomeCancelled)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("TCP test did not stop after cancellation")
+	}
+}
+
+func TestLateTCPResultRejected(t *testing.T) {
+	if _, ok := acceptTCPResult(true, tcpResult{Open: true, Kind: outcomeOK}); ok {
+		t.Fatal("late TCP result was accepted after cancellation")
+	}
+	r, ok := acceptTCPResult(false, tcpResult{Open: true, Kind: outcomeOK})
+	if !ok || !r.Open {
+		t.Fatalf("normal TCP result rejected: %+v %v", r, ok)
+	}
+}

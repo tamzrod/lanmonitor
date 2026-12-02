@@ -5,6 +5,26 @@
 First independent version. Modbus Scanner is a development companion to LAN
 Monitor and is not part of a LAN Monitor release.
 
+### Correction pass — field-test TODO 01–03
+
+* Added a dedicated **Stop** beside **Test TCP**. It cancels the in-flight dial,
+  closes the socket path, restores controls, shows `Cancelled`, rejects late
+  results and stays disabled when no TCP test is active. Other scan controls are
+  unchanged.
+* Added draggable horizontal splitters between Port Discovery, Unit ID/Scan Test
+  and Register Discovery, plus a vertical splitter between Unit ID and Scan Test.
+  Pane sizes are clamped to minimums; the Unit ID list defaults to at least five
+  data rows at normal DPI; ListView columns are resizable. The register map,
+  minimap, hit testing and DPI layout remain square and stable.
+* Added clickable sortable headers to both discovery tables, with ascending/
+  descending arrows. Ports and units sort numerically, latency sorts by actual
+  duration, and status/detail use explicit ordering. Selection is preserved by
+  port/unit identity and incoming results are inserted into the active sort
+  without changing scan scheduling.
+* Added host regression tests for TCP cancellation and late-result rejection,
+  pane layout and splitter bounds, sort comparators, direction toggles, incoming
+  result insertion and selection identity.
+
 ### Added
 
 * Single-window native Win32/GDI application with editable IPv4 address and port

@@ -14,7 +14,8 @@ companion to [LAN Monitor](../README.md), not a LAN Monitor release.
 
 * **Test TCP** checks that a TCP connection to the selected IPv4 address and port
   can be established, and reports latency. It does not prove that Modbus is
-  present.
+  present. A dedicated **Stop** beside it cancels an in-flight dial and shows
+  `Cancelled`; it is disabled when no TCP test is running.
 * **Scan Ports** performs a user-initiated, bounded scan of ports 1–65535 (or a
   narrower range). Port 502 is tried first when it is in range. Only open ports
   are probed for Modbus with read-only function code 03 and a bounded fallback
@@ -41,6 +42,13 @@ companion to [LAN Monitor](../README.md), not a LAN Monitor release.
   in progress, yellow = timeout, purple = other errors. Zoom with the mouse
   wheel, drag to pan, use **Fit**, and read details by hovering. A square
   minimap shows the current viewport.
+* **Resizable panes and sortable tables.** Drag the horizontal splitters between
+  Port Discovery, Unit ID/Scan Test and Register Discovery, and the vertical
+  splitter between Unit ID and Scan Test. The Unit ID list defaults to at least
+  five rows. Click either discovery table's headers to sort ascending or
+  descending; arrows show the direction. Port and unit sort numerically, latency
+  by actual duration, and status/detail meaningfully. The selected row and active
+  sort survive incoming results.
 
 Nothing is scanned at startup. There is no polling, no write function, no RTU
 serial support, no RTU-over-TCP, no network-range discovery, no telemetry and no
@@ -71,11 +79,13 @@ See [BUILD.md](BUILD.md) for verification, checksums and the diagnostic build.
 2. Type or accept an IPv4 address. `--ip 192.168.1.10` pre-fills the field when
    the program is started by LAN Monitor.
 3. Press **Test TCP** to check reachability, or **Scan Ports** to look for Modbus
-   endpoints. Double-click a confirmed port to select it.
+   endpoints. **Stop** beside **Test TCP** cancels a dial that is still running.
+   Double-click a confirmed port to select it.
 4. Set the unit ID and press **Scan Unit ID** to see which IDs answer.
 5. Choose a function code, offset and count and press **Scan Test** for one read.
 6. Choose the worker count and press **Scan Registers** to map the full address
-   space. **Stop** cancels the operation. **Fit** restores the map view.
+   space. **Stop** cancels the operation. **Fit** restores the map view. Drag the
+   splitters to resize panes; click table headers to sort.
 
 Only one operation runs at a time. Changing the IP address, port, unit ID or
 function code cancels the current operation and rejects its late results.

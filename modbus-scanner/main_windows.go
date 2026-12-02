@@ -25,6 +25,7 @@ func main() {
 	mapBgBrush = createWindowBrush(colorMapBk)
 	mapBorderBrush = createWindowBrush(colorMapBorder)
 	hoverBrush = createWindowBrush(rgb(255, 255, 255))
+	splitBrush = createWindowBrush(rgb(190, 190, 190))
 
 	guiFont = createUIFont()
 	fonts = append(fonts, guiFont)

@@ -25,6 +25,7 @@ const (
 	idPortEdit    = 101
 	idTestTCP     = 102
 	idTCPStatus   = 103
+	idStopTCP     = 104
 	idPortFrom    = 110
 	idPortTo      = 111
 	idScanPorts   = 112
@@ -93,6 +94,32 @@ var (
 	progressText uintptr
 
 	statusLine uintptr
+
+	tcpStopBtn uintptr
+
+	portGroup uintptr
+	unitGroup uintptr
+	testGroup uintptr
+	regGroup  uintptr
+
+	unitLabel    uintptr
+	fcLabel      uintptr
+	offsetLabel  uintptr
+	countLabel   uintptr
+	workersLabel uintptr
+
+	splitBrush uintptr
+
+	panes         paneSizes
+	currentLayout uiLayout
+
+	splitDrag       int
+	splitStartX     int
+	splitStartY     int
+	splitStartPanes paneSizes
+
+	portSort sortState
+	unitSort sortState
 
 	currentStatus string
 	baseStatus    string
@@ -189,7 +216,7 @@ func addLayout(hwnd uintptr, x, y, w, h int, stretch bool) {
 
 func createListView(x, y, w, h, id int) uintptr {
 	hwnd := createControl("SysListView32", "",
-		wsBorder|lvsReport|lvsSingleSel|lvsShowSelAlways|lvsNoSortHeader|wsTabStop,
+		wsBorder|lvsReport|lvsSingleSel|lvsShowSelAlways|wsTabStop,
 		x, y, w, h, id)
 	style := uintptr(lvsExGridLines | lvsExFullRowSelect)
 	call(user32, "SendMessageW", hwnd, lvmSetExtendedListViewStyle, style, style)
@@ -197,6 +224,9 @@ func createListView(x, y, w, h, id int) uintptr {
 }
 
 func createControls() {
+	panes = defaultPaneSizes()
+	portSort = sortState{Column: noSortColumn}
+	unitSort = sortState{Column: noSortColumn}
 	createControl("STATIC", "IP", 0, 12, 16, 24, 20, 0)
 	ipEdit = createControl("EDIT", "", wsBorder|esAutoHScroll|wsTabStop, 38, 13, 150, 26, idIPEdit)
 	addLayout(ipEdit, 38, 13, 150, 26, false)
@@ -205,11 +235,14 @@ func createControls() {
 	addLayout(portEdit, 238, 13, 60, 26, false)
 	tcpBtn = createControl("BUTTON", "Test TCP", bsPushButton|wsTabStop, 310, 12, 90, 28, idTestTCP)
 	addLayout(tcpBtn, 310, 12, 90, 28, false)
-	tcpStatus = createControl("STATIC", "No TCP test yet", 0, 410, 16, 570, 20, idTCPStatus)
-	addLayout(tcpStatus, 410, 16, 570, 20, true)
+	tcpStopBtn = createControl("BUTTON", "Stop", bsPushButton|wsTabStop, 406, 12, 70, 28, idStopTCP)
+	call(user32, "EnableWindow", tcpStopBtn, 0)
+	addLayout(tcpStopBtn, 406, 12, 70, 28, false)
+	tcpStatus = createControl("STATIC", "No TCP test yet", 0, 484, 16, 496, 20, idTCPStatus)
+	addLayout(tcpStatus, 484, 16, 496, 20, true)
 
-	group := createControl("BUTTON", "Port discovery (1-65535)", bsGroupBox, 8, 48, 984, 168, 0)
-	addLayout(group, 8, 48, 984, 168, true)
+	portGroup = createControl("BUTTON", "Port discovery (1-65535)", bsGroupBox, 8, 48, 984, 168, 0)
+	addLayout(portGroup, 8, 48, 984, 168, true)
 	createControl("STATIC", "From", 0, 24, 64, 36, 20, 0)
 	portFrom = createControl("EDIT", "1", wsBorder|esNumber|esAutoHScroll|wsTabStop, 62, 61, 60, 24, idPortFrom)
 	addLayout(portFrom, 62, 61, 60, 24, false)
@@ -228,9 +261,9 @@ func createControls() {
 	addListViewColumn(portList, 3, "Latency", 90)
 	addListViewColumn(portList, 4, "Detail", 600)
 
-	unitGroup := createControl("BUTTON", "Unit ID discovery", bsGroupBox, 8, 224, 488, 104, 0)
+	unitGroup = createControl("BUTTON", "Unit ID discovery", bsGroupBox, 8, 224, 488, 104, 0)
 	addLayout(unitGroup, 8, 224, 488, 104, false)
-	createControl("STATIC", "Unit ID", 0, 24, 244, 60, 20, 0)
+	unitLabel = createControl("STATIC", "Unit ID", 0, 24, 244, 60, 20, 0)
 	unitEdit = createControl("EDIT", "1", wsBorder|esNumber|esAutoHScroll|wsTabStop, 90, 241, 60, 24, idUnitEdit)
 	addLayout(unitEdit, 90, 241, 60, 24, false)
 	unitScanBtn = createControl("BUTTON", "Scan Unit ID", bsPushButton|wsTabStop, 160, 240, 110, 28, idScanUnits)
@@ -242,9 +275,9 @@ func createControls() {
 	addListViewColumn(unitList, 2, "Latency", 80)
 	addListViewColumn(unitList, 3, "Detail", 190)
 
-	testGroup := createControl("BUTTON", "Scan Test", bsGroupBox, 504, 224, 488, 104, 0)
+	testGroup = createControl("BUTTON", "Scan Test", bsGroupBox, 504, 224, 488, 104, 0)
 	addLayout(testGroup, 504, 224, 488, 104, false)
-	createControl("STATIC", "FC", 0, 520, 244, 24, 20, 0)
+	fcLabel = createControl("STATIC", "FC", 0, 520, 244, 24, 20, 0)
 	fcCombo = createControl("COMBOBOX", "", cbsDropDownList|wsTabStop|wsVScroll, 548, 241, 104, 120, idFC)
 	addLayout(fcCombo, 548, 241, 104, 120, false)
 	call(user32, "SendMessageW", fcCombo, cbAddString, 0, "01 - Read Coils")
@@ -252,10 +285,10 @@ func createControls() {
 	call(user32, "SendMessageW", fcCombo, cbAddString, 0, "03 - Read Holding Registers")
 	call(user32, "SendMessageW", fcCombo, cbAddString, 0, "04 - Read Input Registers")
 	call(user32, "SendMessageW", fcCombo, cbSetCurSel, 2, 0)
-	createControl("STATIC", "Offset", 0, 660, 244, 44, 20, 0)
+	offsetLabel = createControl("STATIC", "Offset", 0, 660, 244, 44, 20, 0)
 	offsetEdit = createControl("EDIT", "0", wsBorder|esNumber|esAutoHScroll|wsTabStop, 706, 241, 60, 24, idOffset)
 	addLayout(offsetEdit, 706, 241, 60, 24, false)
-	createControl("STATIC", "Count", 0, 776, 244, 44, 20, 0)
+	countLabel = createControl("STATIC", "Count", 0, 776, 244, 44, 20, 0)
 	countEdit = createControl("EDIT", "1", wsBorder|esNumber|esAutoHScroll|wsTabStop, 822, 241, 60, 24, idCount)
 	addLayout(countEdit, 822, 241, 60, 24, false)
 	scanTestBtn = createControl("BUTTON", "Scan Test", bsPushButton|wsTabStop, 520, 272, 90, 26, idScanTest)
@@ -264,9 +297,9 @@ func createControls() {
 		616, 270, 364, 50, idTestOutput)
 	addLayout(testOutput, 616, 270, 364, 50, false)
 
-	regGroup := createControl("BUTTON", "Register discovery (full 0-65535)", bsGroupBox, 8, 336, 984, 80, 0)
+	regGroup = createControl("BUTTON", "Register discovery (full 0-65535)", bsGroupBox, 8, 336, 984, 80, 0)
 	addLayout(regGroup, 8, 336, 984, 80, true)
-	createControl("STATIC", "Workers", 0, 24, 356, 58, 20, 0)
+	workersLabel = createControl("STATIC", "Workers", 0, 24, 356, 58, 20, 0)
 	workersCombo = createControl("COMBOBOX", "", cbsDropDownList|wsTabStop|wsVScroll, 88, 353, 60, 100, idWorkers)
 	addLayout(workersCombo, 88, 353, 60, 100, false)
 	for _, w := range []string{"1", "2", "4", "8", "16"} {
@@ -291,28 +324,68 @@ func createControls() {
 	baseStatus = currentStatus
 }
 
+func moveRect(hwnd uintptr, r paneRect) {
+	if hwnd != 0 {
+		call(user32, "MoveWindow", hwnd, uintptr(r.X), uintptr(r.Y), uintptr(r.W), uintptr(r.H), 1)
+	}
+}
+
 func layoutControls(width, height int) {
 	if width <= 0 || height <= 0 {
 		return
 	}
 	clientW, clientH = width, height
 	for _, l := range layouts {
-		w := l.w
-		if l.stretch {
-			w = unpx(width - px(l.x) - px(12))
-		}
-		call(user32, "MoveWindow", l.hwnd, px(l.x), px(l.y), px(w), px(l.h), 1)
+		call(user32, "MoveWindow", l.hwnd, px(l.x), px(l.y), px(l.w), px(l.h), 1)
 	}
-	call(user32, "MoveWindow", statusLine, px(12), height-px(26), width-px(24), px(20), 1)
-	mapViewRect = mapView{
-		X: px(12),
-		Y: px(424),
-		W: width - px(24),
-		H: height - px(424) - px(34),
+
+	L := computeLayout(width, height, panes, uiScale)
+	currentLayout = L
+
+	call(user32, "MoveWindow", ipEdit, px(38), px(13), px(150), px(26), 1)
+	call(user32, "MoveWindow", portEdit, px(238), px(13), px(60), px(26), 1)
+	call(user32, "MoveWindow", tcpBtn, px(310), px(12), px(90), px(28), 1)
+	call(user32, "MoveWindow", tcpStopBtn, px(406), px(12), px(70), px(28), 1)
+	call(user32, "MoveWindow", tcpStatus, px(484), px(16), width-px(496), px(20), 1)
+
+	moveRect(portGroup, L.PortGroup)
+	call(user32, "MoveWindow", portFrom, px(62), px(61), px(60), px(24), 1)
+	call(user32, "MoveWindow", portTo, px(150), px(61), px(66), px(24), 1)
+	call(user32, "MoveWindow", portScanBtn, px(230), px(60), px(100), px(28), 1)
+	call(user32, "MoveWindow", portSummary, L.PortGroup.X+px(336), L.PortGroup.Y+px(16), L.PortGroup.W-px(348), px(20), 1)
+	moveRect(portList, L.PortList)
+
+	moveRect(unitGroup, L.UnitGroup)
+	moveRect(unitLabel, paneRect{X: L.UnitGroup.X + px(16), Y: L.UnitGroup.Y + px(20), W: px(60), H: px(20)})
+	moveRect(unitEdit, paneRect{X: L.UnitGroup.X + px(82), Y: L.UnitGroup.Y + px(17), W: px(60), H: px(24)})
+	moveRect(unitScanBtn, paneRect{X: L.UnitGroup.X + px(152), Y: L.UnitGroup.Y + px(16), W: px(110), H: px(28)})
+	moveRect(unitList, L.UnitList)
+
+	moveRect(testGroup, L.TestGroup)
+	moveRect(fcLabel, paneRect{X: L.TestGroup.X + px(16), Y: L.TestGroup.Y + px(20), W: px(24), H: px(20)})
+	moveRect(fcCombo, paneRect{X: L.TestGroup.X + px(44), Y: L.TestGroup.Y + px(17), W: px(104), H: px(120)})
+	moveRect(offsetLabel, paneRect{X: L.TestGroup.X + px(156), Y: L.TestGroup.Y + px(20), W: px(44), H: px(20)})
+	moveRect(offsetEdit, paneRect{X: L.TestGroup.X + px(202), Y: L.TestGroup.Y + px(17), W: px(60), H: px(24)})
+	moveRect(countLabel, paneRect{X: L.TestGroup.X + px(272), Y: L.TestGroup.Y + px(20), W: px(44), H: px(20)})
+	moveRect(countEdit, paneRect{X: L.TestGroup.X + px(318), Y: L.TestGroup.Y + px(17), W: px(60), H: px(24)})
+	moveRect(scanTestBtn, paneRect{X: L.TestGroup.X + px(16), Y: L.TestGroup.Y + px(48), W: px(90), H: px(26)})
+	moveRect(testOutput, L.TestOut)
+
+	moveRect(regGroup, L.RegGroup)
+	moveRect(workersLabel, paneRect{X: L.RegGroup.X + px(16), Y: L.RegGroup.Y + px(20), W: px(58), H: px(20)})
+	moveRect(workersCombo, paneRect{X: L.RegGroup.X + px(80), Y: L.RegGroup.Y + px(17), W: px(60), H: px(100)})
+	moveRect(scanRegsBtn, paneRect{X: L.RegGroup.X + px(152), Y: L.RegGroup.Y + px(16), W: px(120), H: px(28)})
+	moveRect(stopBtn, paneRect{X: L.RegGroup.X + px(282), Y: L.RegGroup.Y + px(16), W: px(70), H: px(28)})
+	moveRect(fitBtn, paneRect{X: L.RegGroup.X + px(362), Y: L.RegGroup.Y + px(16), W: px(60), H: px(28)})
+	progressW := L.RegGroup.W - px(434) - px(170)
+	if progressW < px(120) {
+		progressW = px(120)
 	}
-	if mapViewRect.H < px(120) {
-		mapViewRect.H = px(120)
-	}
+	moveRect(progressBar, paneRect{X: L.RegGroup.X + px(434), Y: L.RegGroup.Y + px(20), W: progressW, H: px(20)})
+	moveRect(progressText, paneRect{X: L.RegGroup.X + px(822), Y: L.RegGroup.Y + px(20), W: L.RegGroup.W - px(834), H: px(20)})
+
+	moveRect(statusLine, L.Status)
+	mapViewRect = mapView{X: L.Map.X, Y: L.Map.Y, W: L.Map.W, H: L.Map.H}
 	if mapT.View.W == 0 {
 		mapT = fitTransform(mapViewRect)
 	} else {
@@ -328,6 +401,7 @@ func setBusyUI(busy bool) {
 		call(user32, "EnableWindow", b, !busy)
 	}
 	call(user32, "EnableWindow", stopBtn, busy)
+	call(user32, "EnableWindow", tcpStopBtn, 0)
 }
 
 func setTimer(on bool) {
@@ -408,6 +482,7 @@ func startOperation(kind opKind, session uint64, run func(context.Context, *oper
 	opMu.Unlock()
 
 	setBusyUI(true)
+	call(user32, "EnableWindow", tcpStopBtn, kind == opTCP)
 	setTimer(true)
 	go func() {
 		defer func() {
@@ -578,6 +653,123 @@ func unitRowValues(r unitResult) []string {
 	}
 }
 
+var (
+	portHeaders = []string{"Port", "TCP", "Modbus", "Latency", "Detail"}
+	unitHeaders = []string{"Unit", "Result", "Latency", "Detail"}
+)
+
+func updatePortHeaders() {
+	for i, base := range portHeaders {
+		setListViewColumnText(portList, i, columnHeader(base, portSort, i))
+	}
+}
+
+func updateUnitHeaders() {
+	for i, base := range unitHeaders {
+		setListViewColumnText(unitList, i, columnHeader(base, unitSort, i))
+	}
+}
+
+func selectedPortIdentity() int {
+	row := selectedListViewRow(portList)
+	if row >= 0 && row < len(portRows) {
+		return portRows[row].Port
+	}
+	return -1
+}
+
+func selectedUnitIdentity() int {
+	row := selectedListViewRow(unitList)
+	if row >= 0 && row < len(unitRows) {
+		return int(unitRows[row].Unit)
+	}
+	return -1
+}
+
+func restorePortSelection(port int) {
+	if port < 0 {
+		return
+	}
+	if i := portIdentityIndex(portRows, port); i >= 0 {
+		selectListViewRow(portList, i)
+	}
+}
+
+func restoreUnitSelection(unit int) {
+	if unit < 0 {
+		return
+	}
+	if i := unitIdentityIndex(unitRows, byte(unit)); i >= 0 {
+		selectListViewRow(unitList, i)
+	}
+}
+
+func refreshPortList() {
+	clearListView(portList)
+	for i, r := range portRows {
+		addListViewRow(portList, i, portRowValues(r))
+	}
+}
+
+func refreshUnitList() {
+	clearListView(unitList)
+	for i, r := range unitRows {
+		addListViewRow(unitList, i, unitRowValues(r))
+	}
+}
+
+func appendPortResult(r portResult) {
+	selected := -1
+	if portSort.Column != noSortColumn {
+		selected = selectedPortIdentity()
+	}
+	idx := portSortInsertIndex(portRows, r, portSort)
+	portRows = append(portRows, portResult{})
+	copy(portRows[idx+1:], portRows[idx:])
+	portRows[idx] = r
+	addListViewRow(portList, idx, portRowValues(r))
+	restorePortSelection(selected)
+}
+
+func appendUnitResult(r unitResult) {
+	selected := -1
+	if unitSort.Column != noSortColumn {
+		selected = selectedUnitIdentity()
+	}
+	idx := unitSortInsertIndex(unitRows, r, unitSort)
+	unitRows = append(unitRows, unitResult{})
+	copy(unitRows[idx+1:], unitRows[idx:])
+	unitRows[idx] = r
+	addListViewRow(unitList, idx, unitRowValues(r))
+	restoreUnitSelection(selected)
+}
+
+func sortPortBy(column int) {
+	if column < 0 || column >= len(portHeaders) {
+		return
+	}
+	selected := selectedPortIdentity()
+	portSort = nextSortState(portSort, column)
+	sortPortResults(portRows, portSort)
+	refreshPortList()
+	restorePortSelection(selected)
+	updatePortHeaders()
+	setBaseStatus("Port results sorted by " + portHeaders[column])
+}
+
+func sortUnitBy(column int) {
+	if column < 0 || column >= len(unitHeaders) {
+		return
+	}
+	selected := selectedUnitIdentity()
+	unitSort = nextSortState(unitSort, column)
+	sortUnitResults(unitRows, unitSort)
+	refreshUnitList()
+	restoreUnitSelection(selected)
+	updateUnitHeaders()
+	setBaseStatus("Unit results sorted by " + unitHeaders[column])
+}
+
 type opView struct {
 	kind      opKind
 	done      bool
@@ -658,8 +850,7 @@ func applyLive(view opView) {
 			}
 			filteredRows++
 		}
-		portRows = append(portRows, r)
-		addListViewRow(portList, len(portRows)-1, portRowValues(r))
+		appendPortResult(r)
 	}
 	if view.portTotal > 0 {
 		setText(portSummary, formatPortSummary(view.scanned, view.open, view.filtered, view.closed))
@@ -667,8 +858,7 @@ func applyLive(view opView) {
 	}
 	for _, r := range view.units {
 		appliedUnits++
-		unitRows = append(unitRows, r)
-		addListViewRow(unitList, len(unitRows)-1, unitRowValues(r))
+		appendUnitResult(r)
 	}
 	if view.unitTotal > 0 {
 		setProgress(view.unitDone, view.unitTotal, fmt.Sprintf("%d / %d units", view.unitDone, view.unitTotal))
@@ -686,6 +876,12 @@ func applyLive(view opView) {
 func applyFinal(view opView) {
 	switch view.kind {
 	case opTCP:
+		if view.cancelled {
+			setText(tcpStatus, "Cancelled")
+			setBaseStatus("TCP test cancelled")
+			setProgress(0, 1, "TCP test cancelled")
+			return
+		}
 		if view.tcp.Open {
 			setText(tcpStatus, fmt.Sprintf("TCP connected, %s (Modbus not proven)", formatDuration(view.tcp.Latency)))
 			setBaseStatus(fmt.Sprintf("TCP connected to %s:%s in %s", controlText(ipEdit), controlText(portEdit), formatDuration(view.tcp.Latency)))
@@ -762,14 +958,30 @@ func onTestTCP() {
 	if !startOperation(opTCP, session, func(ctx context.Context, op *operationState) {
 		r := testTCP(ctx, ip, port, 2*time.Second)
 		opMu.Lock()
-		op.tcp = r
+		if v, ok := acceptTCPResult(op.cancelled, r); ok {
+			op.tcp = v
+		}
 		opMu.Unlock()
 	}) {
 		return
 	}
 	setText(tcpStatus, "Connecting...")
 	setBaseStatus(fmt.Sprintf("Testing TCP %s:%d", ip, port))
-	setProgress(0, 1, "TCP test")
+	setProgress(0, 1, "TCP test running")
+}
+
+func onStopTCP() {
+	opMu.Lock()
+	active := activeOp != nil && activeOp.kind == opTCP
+	opMu.Unlock()
+	if !active {
+		setBaseStatus("No TCP test to stop")
+		return
+	}
+	cancelActive()
+	call(user32, "EnableWindow", tcpStopBtn, 0)
+	setText(tcpStatus, "Cancelling...")
+	setBaseStatus("TCP test cancelled")
 }
 
 func onScanPorts() {
@@ -960,6 +1172,7 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 		deleteObject(mapBgBrush)
 		deleteObject(mapBorderBrush)
 		deleteObject(hoverBrush)
+		deleteObject(splitBrush)
 		call(user32, "PostQuitMessage", 0)
 		return 0
 	case wmClose:
@@ -997,9 +1210,18 @@ func windowProc(hwnd, m, w, l uintptr) uintptr {
 	case wmLButtonUp:
 		onLButtonUp()
 		return 0
+	case wmCaptureChanged:
+		splitDrag = 0
+		dragging = false
+		return 0
 	case wmMouseWheel:
 		onMouseWheel(w, l)
 		return 0
+	case wmSetCursor:
+		if setSplitterCursor() {
+			return 1
+		}
+		return call(user32, "DefWindowProcW", hwnd, m, w, l)
 	case wmGetMinMaxInfo:
 		onGetMinMaxInfo(l)
 		return 0
@@ -1037,6 +1259,10 @@ func onCommand(w uintptr) {
 	case idTestTCP:
 		if code == 0 {
 			onTestTCP()
+		}
+	case idStopTCP:
+		if code == 0 {
+			onStopTCP()
 		}
 	case idScanPorts:
 		if code == 0 {
@@ -1083,19 +1309,27 @@ func onNotify(l uintptr) {
 		return
 	}
 	hdr := (*nmhdr)(ptrFromUintptr(l))
-	if hdr.Code != nmDblClk {
-		return
-	}
-	switch hdr.HwndFrom {
-	case portList:
-		row := selectedListViewRow(portList)
-		if row >= 0 && row < len(portRows) && portRows[row].Modbus.confirmsModbus() {
-			selectPort(portRows[row].Port)
+	switch hdr.Code {
+	case nmDblClk:
+		switch hdr.HwndFrom {
+		case portList:
+			row := selectedListViewRow(portList)
+			if row >= 0 && row < len(portRows) && portRows[row].Modbus.confirmsModbus() {
+				selectPort(portRows[row].Port)
+			}
+		case unitList:
+			row := selectedListViewRow(unitList)
+			if row >= 0 && row < len(unitRows) {
+				selectUnit(unitRows[row].Unit)
+			}
 		}
-	case unitList:
-		row := selectedListViewRow(unitList)
-		if row >= 0 && row < len(unitRows) {
-			selectUnit(unitRows[row].Unit)
+	case lvnColumnClick:
+		nv := (*nmlistView)(ptrFromUintptr(l))
+		switch hdr.HwndFrom {
+		case portList:
+			sortPortBy(int(nv.ISubItem))
+		case unitList:
+			sortUnitBy(int(nv.ISubItem))
 		}
 	}
 }
@@ -1127,6 +1361,11 @@ func currentUnitOrZero() byte {
 func onMouseMove(l uintptr) {
 	x := int(int16(l & 0xffff))
 	y := int(int16((l >> 16) & 0xffff))
+	if splitDrag != 0 {
+		panes = dragPanes(splitStartPanes, splitDrag, x-splitStartX, y-splitStartY, clientW, clientH, uiScale)
+		layoutControls(clientW, clientH)
+		return
+	}
 	if dragging {
 		mapT.PanX = dragPanX + float64(x-dragStartX)
 		mapT.PanY = dragPanY + float64(y-dragStartY)
@@ -1163,6 +1402,14 @@ func onMouseMove(l uintptr) {
 func onLButtonDown(l uintptr) {
 	x := int(int16(l & 0xffff))
 	y := int(int16((l >> 16) & 0xffff))
+	if s := splitterAt(currentLayout, x, y); s != 0 {
+		splitDrag = s
+		splitStartX = x
+		splitStartY = y
+		splitStartPanes = panes
+		call(user32, "SetCapture", mainWindow)
+		return
+	}
 	if x < mapViewRect.X || y < mapViewRect.Y || x >= mapViewRect.X+mapViewRect.W || y >= mapViewRect.Y+mapViewRect.H {
 		return
 	}
@@ -1175,10 +1422,35 @@ func onLButtonDown(l uintptr) {
 }
 
 func onLButtonUp() {
+	if splitDrag != 0 {
+		splitDrag = 0
+		call(user32, "ReleaseCapture")
+		return
+	}
 	if dragging {
 		dragging = false
 		call(user32, "ReleaseCapture")
 	}
+}
+
+func setSplitterCursor() bool {
+	var pt point
+	if call(user32, "GetCursorPos", unsafe.Pointer(&pt)) == 0 {
+		return false
+	}
+	if call(user32, "ScreenToClient", mainWindow, unsafe.Pointer(&pt)) == 0 {
+		return false
+	}
+	x, y := int(pt.X), int(pt.Y)
+	if currentLayout.SplitUnit.contains(x, y) {
+		call(user32, "SetCursor", call(user32, "LoadCursorW", 0, uintptr(32644)))
+		return true
+	}
+	if currentLayout.SplitPort.contains(x, y) || currentLayout.SplitMid.contains(x, y) {
+		call(user32, "SetCursor", call(user32, "LoadCursorW", 0, uintptr(32645)))
+		return true
+	}
+	return false
 }
 
 func onMouseWheel(w, l uintptr) {
@@ -1285,6 +1557,7 @@ func paintWindow(hwnd uintptr) {
 	}
 	if memDC != 0 {
 		fillRect(memDC, &rc, windowBrush)
+		paintSplitters(memDC)
 		paintMap(memDC)
 		call(gdi32, "BitBlt", hdc, 0, 0, uintptr(rc.Right), uintptr(rc.Bottom), memDC, 0, 0, srcCopy)
 	}
@@ -1298,6 +1571,15 @@ func paintWindow(hwnd uintptr) {
 		call(gdi32, "DeleteDC", memDC)
 	}
 	call(user32, "EndPaint", hwnd, unsafe.Pointer(&ps))
+}
+
+func paintSplitters(hdc uintptr) {
+	for _, r := range []paneRect{currentLayout.SplitPort, currentLayout.SplitMid, currentLayout.SplitUnit} {
+		if r.W <= 0 || r.H <= 0 {
+			continue
+		}
+		fillRect(hdc, &rect{Left: int32(r.X), Top: int32(r.Y), Right: int32(r.X + r.W), Bottom: int32(r.Y + r.H)}, splitBrush)
+	}
 }
 
 func paintMap(hdc uintptr) {

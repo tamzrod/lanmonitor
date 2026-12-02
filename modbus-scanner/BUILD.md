@@ -30,6 +30,24 @@ go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
 `-H=windowsgui` marks the PE subsystem as GUI so Windows does not open a console
 window.
 
+PowerShell rebuild and check sequence from `modbus-scanner/`:
+
+```powershell
+$env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go test ./...
+go vet ./...
+go test -c -o modbus-scanner.test.exe .
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o ..\modbus-scanner.exe .
+go build -trimpath -ldflags="-s -w" -o ..\modbus-scanner-console.exe .
+go run ./cmd/verify-pe ..\modbus-scanner.exe
+go run ./cmd/verify-pe -console ..\modbus-scanner-console.exe
+Get-FileHash ..\modbus-scanner.exe -Algorithm SHA256
+Get-FileHash ..\modbus-scanner-console.exe -Algorithm SHA256
+```
+
+`go test -race ./...` is run on Linux/CI, or on Windows with CGO enabled and a
+C compiler; the portable artifact itself uses `CGO_ENABLED=0`.
+
 ## Console diagnostic build
 
 Build the same code without `-H=windowsgui`. Windows then attaches a console and
@@ -99,6 +117,16 @@ the build host.
    **Modbus TCP Scanner**, and check the IP is pre-filled. Remove the companion
    and confirm the item is disabled.
 10. Start LAN Monitor from a different working directory and repeat step 9.
+11. Test TCP against a slow or unresponsive target, press the dedicated **Stop**
+    beside **Test TCP**, and confirm prompt `Cancelled`, no late result and
+    restored controls. Confirm that Stop is disabled when idle.
+12. Drag both horizontal splitters and the vertical splitter during and between
+    scans; resize and move the window across DPI scales; confirm minimum panes,
+    five Unit ID data rows at 100%, resizable columns, square map/minimap and
+    correct hit testing.
+13. Click both table headers during and after scans; confirm ascending/descending
+    arrows, numeric port/unit order, duration latency order, status/detail order,
+    selected-row identity and no UI stall.
 
 ## Verified build evidence
 
@@ -119,8 +147,8 @@ Observed results:
 
 | Artifact | Subsystem | Size | SHA256 |
 | --- | --- | --- | --- |
-| `modbus-scanner.exe` | Windows GUI (2) | 2,574,848 bytes | `cb8c0e486b484415f72408421cb3c1da0d1f9d969378ac44eb6be92acc9c6bfa` |
-| `modbus-scanner-console.exe` | Windows console (3) | 2,574,848 bytes | `b1236d2865f152cf8d219282a198736de4b920cbd3ead67ab53375d580bb88b5` |
+| `modbus-scanner.exe` | Windows GUI (2) | 2,662,912 bytes | `be11ff9d5070a015b4a777eba7c6d92cca6de6ca50bb846f5f38e67ec497d052` |
+| `modbus-scanner-console.exe` | Windows console (3) | 2,662,912 bytes | `9afee106e1c5ace9ef3be027d02d6955d6219306475e51498624001a4e569ee7` |
 
 Both artifacts report PE32+ AMD64, `CGO_ENABLED=0`, `-trimpath=true`, and only
 `kernel32.dll` in the PE import table. `user32.dll`, `gdi32.dll` and
