@@ -1,3 +1,16 @@
+# Operation CWAL — LAN Monitor Pro Mode / Single-Port Subnet Scanner
+
+When the operator types "Operation CWAL", execute only this active mandate on modbus-scanner-v1, from latest remote head. Prior Modbus correction pass 01–03 is implemented per VERSION-1.md; preserve it, do not repeat it. Native Windows field acceptance remains pending.
+
+## Authorized scope
+Add an optional Pro Mode checkbox to LAN Monitor, OFF at startup. Hide all new advanced controls completely when OFF; preserve original compact layout, ping scan and monitor behavior. ON reveals editable TCP port (default 502, valid 1–65535) and Port Scan button. No automatic network activity on toggling. Reuse existing Stop and IP grid, no extra window or executable.
+
+Scan the entire selected subnet's usable IPv4 addresses for the one selected TCP port, including hosts that fail ICMP. Respect existing supported subnet ranges; do not expand subnet support in this pass. Use bounded concurrent TCP connect attempts, deadlines, cancellation and rate limits; close sockets promptly. No payload, protocol probing, multi-port scan, automatic polling or writes. Open means TCP connection succeeded, not confirmed Modbus. Distinguish refused, timeout/unreachable, unscanned and cancelled; do not claim timeout means closed. Show port-specific legend, progress and hover IP/port/status/latency. Keep TCP results separate from ICMP state and monitoring promotion. Preserve existing right-click companion launch. Explicitly prevent overlapping ping/monitor and port operations; do not silently resume monitoring. Stop cancels active port scan; turning Pro Mode off cancels port scan and restores original ping view. Reject stale results on target changes. Keep UI responsive and original behavior unchanged when OFF.
+
+## Execution and acceptance
+Inspect root source and existing governance, document design and TODO before coding. Implement minimal changes to LAN Monitor only; preserve corrected Modbus Scanner module. Test port validation, subnet coverage including ICMP-silent targets, local listener/refusal/timeout, cancellation, stale sessions, concurrency bounds, progress, state isolation, Pro Mode default/visibility, resize/DPI and existing ping/monitor/companion behavior. Use local simulators for automated tests. Run both modules' tests, race, vet, Windows vet/test compilation and Windows AMD64 GUI cross-builds. Produce lanmonitor.exe and modbus-scanner.exe side by side; report size/hash for both, exact PowerShell rebuild commands and pending native Windows checks. Update root README and relevant design/test/audit documentation. Commit and push only this branch; no merge, tag or release. STOP at AWAITING_HUMAN_APPROVAL.
+
+## Historical mandates (regression baseline only; do not execute again)
 # Operation CWAL — Modbus Scanner V1 field-test correction pass
 
 When the operator types "Operation CWAL", execute the current correction mandate below. The original creation mandate is retained as historical baseline and regression constraints, not an instruction to recreate the application.
