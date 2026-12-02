@@ -50,3 +50,7 @@ with SHA256 `cb8c0e486b484415f72408421cb3c1da0d1f9d969378ac44eb6be92acc9c6bfa`.
 
 Native Windows GUI, DPI, list-view, painting and real-device acceptance is
 pending and must not be claimed until it is actually performed.
+
+## Field-test TODO
+
+- [ ] Add a dedicated Stop button beside Test TCP. Cancel an in-flight TCP connectivity test immediately, close any associated socket, restore controls, show Cancelled status and reject late results. Keep Stop disabled when no TCP test is active. Verify on native Windows with a slow/unresponsive target. Do not change other scan controls or implement until the field-feedback correction pass is authorized.
