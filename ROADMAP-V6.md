@@ -2,6 +2,10 @@
 
 Status: planning only. Base: V5 tag and main at 30f2167610b340f00f54cb7c71bee7efd8cfe57d. No implementation or release authorized by this document.
 
+## V6 edition architecture
+
+Operator decision: ship two independent LAN Monitor executables, Light and Pro. Proposed filenames: lanmonitor-light.exe and lanmonitor-pro.exe. Light preserves the simple ICMP discovery/monitoring interface, without Pro controls or advanced scanning/preview code linked into its binary. Pro includes the Light functionality plus V5 TCP/UDP scanning and the V6 roadmap features, with advanced network activity manual and optional features off by default. Share common Go packages where practical; use separate entry points or build targets rather than duplicate implementations. Both editions remain portable and independently executable. Modbus Scanner V1 remains a separate optional companion, not one of the two LAN Monitor editions. Preserve existing context-menu shortcuts and companion integration where applicable. Build, test and report sizes and hashes for both editions; verify Light has no advanced controls or advanced network activity. No implementation authorized yet.
+
 ## Goals and constraints
 Evolve LAN Monitor into a lightweight visual network inventory tool. Preserve V5 /24 ICMP view, manual scanning, single-port TCP/UDP full-subnet scan, independent Modbus Scanner V1 and portable native Go/Win32 architecture. All new network activity must be opt-in, Pro Mode only, bounded and cancellable. No startup scanning. Separate result models and reject stale results.
 
@@ -14,7 +18,7 @@ Evolve LAN Monitor into a lightweight visual network inventory tool. Preserve V5
 - [ ] TODO 06 — Right-click regression: context menu available on every usable host cell regardless of ICMP or port status; preserve companion launch and existing shortcuts.
 
 ## UI
-Pro Mode retains TCP/UDP selector, port and Port Scan; add Common Ports action and optional MAC/Vendor and Web Preview controls. Main ICMP layout remains unchanged when Pro Mode is off. Hover/status shows available MAC, vendor, open ports and cached web title. Keep controls compact.
+Light has no Pro Mode checkbox or advanced controls. In the Pro edition, Pro Mode retains TCP/UDP selector, port and Port Scan; add Common Ports action and optional MAC/Vendor and Web Preview controls. Main ICMP layout remains unchanged in Light and when Pro Mode is off in Pro. Hover/status shows available MAC, vendor, open ports and cached web title. Keep controls compact.
 
 ## Execution and acceptance
 Implement in separate approved Operation CWAL mandates, starting with MAC and vendor lookup. Test cache/interface filtering, offline lookup, alive-only target selection, state isolation, cancellation, hover cache, HTTP limits, TLS scope, right-click and existing V5 regressions. Run Go tests/race/vet, Windows cross-build and native Windows acceptance; report hashes and sizes. Update documentation and handoff after significant progress. Stop at AWAITING_HUMAN_APPROVAL for each mandate. No merge, tag or release without explicit approval.
