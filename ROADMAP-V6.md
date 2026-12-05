@@ -9,6 +9,10 @@ Operator decision: ship two independent LAN Monitor executables, Light and Pro. 
 ## Goals and constraints
 Evolve LAN Monitor into a lightweight visual network inventory tool. Preserve V5 /24 ICMP view, manual scanning, single-port TCP/UDP full-subnet scan, independent Modbus Scanner V1 and portable native Go/Win32 architecture. All new network activity must be opt-in, Pro Mode only, bounded and cancellable. No startup scanning. Separate result models and reject stale results.
 
+## Basic feature — host aliases (Light and Pro)
+
+- [ ] TODO 00 — User-defined host alias naming, available in both editions without Pro Mode. Proposed design: right-click any usable IP cell (including offline hosts) to set, edit or clear a friendly name; show alias alongside IP in hover/status without replacing the actual address. Persist locally across restarts in a portable configuration file beside the executable, shared by both editions when colocated. Scope aliases by network/interface context and IP to avoid accidental reuse across different LANs; document identity limitations for overlapping networks and DHCP. No DNS changes, network traffic or automatic naming. Validate input, handle missing/unwritable configuration gracefully and test persistence, isolation and concurrent edits. Exact storage schema and UI placement subject to implementation review.
+
 ## Roadmap
 - [ ] TODO 01 — MAC resolution: optional off by default; read Windows GetIpNetTable (or equivalent) for selected interface and current /24, only already-contacted hosts. No active ARP in this phase. Display MAC in hover/status; missing entries remain unknown.
 - [ ] TODO 02 — Offline vendor identification: local embedded OUI lookup, document dataset source/license and update process; unknown or locally administered addresses handled honestly. No online API.
